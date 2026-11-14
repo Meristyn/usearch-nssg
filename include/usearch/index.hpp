@@ -4,6 +4,8 @@
  *  @brief      Single-header Vector Search engine.
  *  @date       April 26, 2023
  */
+
+
 #ifndef UNUM_USEARCH_HPP
 #define UNUM_USEARCH_HPP
 
@@ -68,6 +70,10 @@
 #if !defined(USEARCH_USE_OPENMP)
 #define USEARCH_USE_OPENMP 0
 #endif
+
+// General
+
+#include <iostream>
 
 // OS-specific includes
 #if defined(USEARCH_DEFINED_WINDOWS)
@@ -2798,6 +2804,25 @@ class index_gt {
         if (static_cast<level_t>(level) > node.level())
             return {};
         return {this, neighbors_(node, static_cast<level_t>(level))};
+    }
+
+    /**
+     *  @brief Imprime los vecinos de nivel 0 dado un slot
+     *  @author Meristyn
+     */
+
+    void print_neighbors(compressed_slot_t slot) const {
+        if (slot >= size()) return;
+
+        auto vecinos = neighbors_base_(node_at_(slot));
+        std::cout << "Nodo [" << slot << "]: " << vecinos.size() << " vecinos -> [";
+        for (std::size_t i = 0; i < vecinos.size(); ++i) {
+            std::cout << vecinos[i];
+            if (i + 1 < vecinos.size()) {
+                std::cout << ", ";
+            }
+        }
+        std::cout << "]\n";
     }
 
     /**

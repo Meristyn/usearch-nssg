@@ -11,6 +11,8 @@ Prueba#2 del issue2: Eliminar código obsoleto con max_level = 0
 Código para correr: g++ -std=c++11 -O2 -I./include -pthread cpp/nssg_playground.cpp -o playground && ./playground
 */
 
+#define N_VECTORES 50
+
 int main() {
     // Empaquetar: dimensiones (4), métrica (l2sq) y tipo escalar (f32)
     unum::usearch::metric_punned_t metric(
@@ -28,12 +30,12 @@ int main() {
     // Extraer el índice del resultado
     auto index = std::move(index_result.index);
 
-    index.reserve(1000);
+    index.reserve(N_VECTORES);
 
     std::mt19937 rng(42);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
 
-    for (int i = 0; i < 1000; ++i) {
+    for (int i = 0; i < N_VECTORES; ++i) {
         std::vector<float> vector_data = { dist(rng), dist(rng), dist(rng), dist(rng) };
         index.add(i, vector_data.data());
     }
@@ -50,6 +52,8 @@ int main() {
     */
 
     assert(index.max_level() == 0);
+
+    index.print_neighbors(0);
 
     std::cout << "\nIndex.max_level(): " << index.max_level() << "\n";
 

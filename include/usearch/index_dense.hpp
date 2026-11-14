@@ -714,6 +714,14 @@ class index_dense_gt {
     double inverse_log_connectivity() const { return typed_->inverse_log_connectivity(); }
     std::size_t neighbors_base_bytes() const { return typed_->neighbors_base_bytes(); }
     std::size_t neighbors_bytes() const { return typed_->neighbors_bytes(); }
+
+    /**   
+     * @author Meristyn
+    */
+    void print_neighbors(std::size_t slot) const {
+        typed_->print_neighbors(slot);
+    }
+
     bool multi() const { return config_.multi; }
     std::size_t currently_available_threads() const {
         std::unique_lock<std::mutex> available_threads_lock(available_threads_mutex_);
