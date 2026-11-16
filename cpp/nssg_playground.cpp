@@ -40,6 +40,8 @@ int main() {
         index.add(i, vector_data.data());
     }
 
+
+
     /* Issue#1
     std::vector<float> query = { 0.5f, 0.5f, 0.5f, 0.5f };
     auto results = index.search(query.data(), 5);
@@ -52,7 +54,7 @@ int main() {
     */
 
     assert(index.max_level() == 0);
-
+    index.set_neighbors_level0(0, {5});
     index.print_neighbors(0);
 
     std::cout << "\nIndex.max_level(): " << index.max_level() << "\n";

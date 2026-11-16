@@ -71,9 +71,10 @@
 #define USEARCH_USE_OPENMP 0
 #endif
 
-// General
+// @author Meristyn - Includes que necesito y no están en el original
 
 #include <iostream>
+#include <vector>
 
 // OS-specific includes
 #if defined(USEARCH_DEFINED_WINDOWS)
@@ -2823,6 +2824,26 @@ class index_gt {
             }
         }
         std::cout << "]\n";
+    }
+
+    /**
+     * @author Meristyn
+     * @brief Sobreescribir vecinos de nivel 0 dado un slot
+    */
+
+    void set_neighbors_level0(compressed_slot_t slot, std::vector<std::size_t> const& nuevos_vecinos) {
+        if (slot >= size()) return;
+
+        auto vecinos = neighbors_base_(node_at_(slot));
+        // Calcular cuántos vecinos caben como máximo en el bloque del nivel 0
+        std::size_t capacidad_max = (pre_.neighbors_base_bytes - sizeof(neighbors_count_t)) / sizeof(compressed_slot_t);
+
+        vecinos.clear();
+        for (std::size_t i = 0; i < nuevos_vecinos.size() && i < capacidad_max; ++i) {
+            if (nuevos_vecinos[i] < size()) {
+                vecinos.push_back(static_cast<compressed_slot_t>(nuevos_vecinos[i]));
+            }
+        }
     }
 
     /**

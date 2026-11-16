@@ -721,6 +721,10 @@ class index_dense_gt {
     void print_neighbors(std::size_t slot) const {
         typed_->print_neighbors(slot);
     }
+    // Sobrescribir vecinos del nivel 0 en el índice interno
+    void set_neighbors_level0(std::size_t slot, std::vector<std::size_t> const& nuevos_vecinos) {
+        typed_->set_neighbors_level0(slot, nuevos_vecinos);
+    }
 
     bool multi() const { return config_.multi; }
     std::size_t currently_available_threads() const {
