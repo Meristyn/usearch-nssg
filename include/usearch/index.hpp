@@ -2807,6 +2807,9 @@ class index_gt {
         return {this, neighbors_(node, static_cast<level_t>(level))};
     }
 
+
+    
+
     /**
      *  @brief Imprime los vecinos de nivel 0 dado un slot
      *  @author Meristyn
@@ -2829,7 +2832,7 @@ class index_gt {
     /**
      * @author Meristyn
      * @brief Sobreescribir vecinos de nivel 0 dado un slot
-    */
+     */
 
     void set_neighbors_level0(compressed_slot_t slot, std::vector<std::size_t> const& nuevos_vecinos) {
         if (slot >= size()) return;
@@ -2845,6 +2848,25 @@ class index_gt {
             }
         }
     }
+
+    /**
+     * @author Meristyn
+     * @brief Fija manualmente el nodo de inicio para la búsqueda
+     */
+    void set_entry_slot(compressed_slot_t slot) {
+        if (slot < size()) {
+            entry_slot_ = slot;
+        }
+    }
+
+    /**
+     * @author Meristyn
+     * @brief Devuelve el slot del nodo de entrada actual
+     */
+    std::size_t entry_slot() const { return entry_slot_; }
+
+
+
 
     /**
      *  @brief  Returns a read-only range over the neighbors of the node referenced

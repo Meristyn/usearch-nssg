@@ -7,6 +7,7 @@
 /*
 Prueba#1 del issue2: Que ejecute aplanando HNSW
 Prueba#2 del issue2: Eliminar código obsoleto con max_level = 0
+Prueba#1 del issue5: Cambiar el nodo de entrada a 42 y buscar
 
 Código para correr: g++ -std=c++11 -O2 -I./include -pthread cpp/nssg_playground.cpp -o playground && ./playground
 */
@@ -53,11 +54,23 @@ int main() {
     }
     */
 
+    /* Issue#4
+    
     assert(index.max_level() == 0);
     index.set_neighbors_level0(0, {5});
     index.print_neighbors(0);
 
     std::cout << "\nIndex.max_level(): " << index.max_level() << "\n";
+
+    */
+
+    // Prueba Issue#5: cambiar el nodo de entrada a 42 y buscar
+    index.set_entry_slot(42);
+    assert(index.entry_slot() == 42);
+
+    std::vector<float> query = { 0.5f, 0.5f, 0.5f, 0.5f };
+    auto results = index.search(query.data(), 5);
+    std::cout << "Entry slot: " << index.entry_slot() << " | Resultados: " << results.size() << "\n";
 
     return 0;
 }

@@ -726,6 +726,16 @@ class index_dense_gt {
         typed_->set_neighbors_level0(slot, nuevos_vecinos);
     }
 
+    /**
+     * @author Meristyn
+     * @brief Métodos puente para leer y modificar entry_slot_
+     */
+    void set_entry_slot(std::size_t slot) { typed_->set_entry_slot(slot); }
+    std::size_t entry_slot() const { return typed_->entry_slot(); }
+
+
+    
+
     bool multi() const { return config_.multi; }
     std::size_t currently_available_threads() const {
         std::unique_lock<std::mutex> available_threads_lock(available_threads_mutex_);
