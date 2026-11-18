@@ -3223,6 +3223,52 @@ class index_gt {
         }
     };
 
+
+        /**
+     * @author Meristyn
+     * @brief Inserta un nodo en nivel 0 sin ejecutar las conexiones de HNSW
+     */
+    template <typename callback_at>
+    add_result_t add_raw(vector_key_t key, callback_at&& callback) usearch_noexcept_m {
+        add_result_t result;
+        if (is_immutable())
+            return result.failed("Can't add to an immutable index");
+
+        std::unique_lock<std::mutex> new_level_lock(global_mutex_);
+
+        // Verificar que haya espacio reservado
+        std::size_t capacity = nodes_capacity_.load();
+        std::size_t old_size = nodes_count_.fetch_add(1);
+        if (old_size >= capacity) {
+            nodes_count_.fetch_sub(1);
+            return result.failed("Reserve capacity ahead of insertions!");
+        }
+
+        // Reservar memoria del nodo directamente en nivel 0
+        node_t new_node = node_make_(key, 0);
+        if (!new_node) {
+            nodes_count_.fetch_sub(1);
+            return result.failed("Out of memory!");
+        }
+        new_level_lock.unlock();
+
+        // Garantizar que arranque con 0 vecinos
+        neighbors_base_(new_node).clear();
+
+        nodes_[old_size] = new_node;
+        result.new_size = old_size + 1;
+        result.slot = static_cast<compressed_slot_t>(old_size);
+        callback(at(result.slot));
+
+        if (!old_size) {
+            entry_slot_ = result.slot;
+            max_level_ = 0;
+        }
+
+        return result;
+    }
+
+
     /**
      *  @brief  Inserts a new entry into the index. Thread-safe. Supports @b heterogeneous lookups.
      *          Expects needed capacity to be reserved ahead of time: `size() < capacity()`.
@@ -3247,7 +3293,7 @@ class index_gt {
         typename prefetch_at = dummy_prefetch_t  //
         >
 
-    //  Aquí está la llamada de choose_random_level
+    //  Aquí está la llamada de choose_random_level @ Meristyn
     add_result_t add(                                           //
         vector_key_t key, value_at&& value, metric_at&& metric, //
         index_update_config_t config = {},                      //

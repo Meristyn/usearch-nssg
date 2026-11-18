@@ -733,6 +733,65 @@ class index_dense_gt {
     void set_entry_slot(std::size_t slot) { typed_->set_entry_slot(slot); }
     std::size_t entry_slot() const { return typed_->entry_slot(); }
 
+    /**
+     * @author Meristyn
+     * @brief Inserta un vector f32 en memoria sin crear aristas HNSW
+     */
+    add_result_t add_raw(vector_key_t key, f32_t const* vector, std::size_t thread = any_thread(), bool copy_vector = true) {
+        if (!multi() && config().enable_key_lookups && contains(key))
+            return add_result_t{}.failed("Duplicate keys not allowed in high-level wrappers");
+
+        thread_lock_t lock = thread_lock_(thread);
+        if (!lock)
+            return add_result_t{}.failed("Reserve capacity ahead of insertions!");
+
+        byte_t const* vector_data = reinterpret_cast<byte_t const*>(vector);
+        {
+            byte_t* casted_data = cast_buffer_.data() + metric_.bytes_per_vector() * lock.thread_id;
+            bool casted = casts_.from.f32(vector_data, dimensions(), casted_data);
+            if (casted)
+                vector_data = casted_data, copy_vector = true;
+        }
+
+        byte_t* allocated_vector = nullptr;
+        if (copy_vector) {
+            allocated_vector = vectors_tape_allocator_.allocate(metric_.bytes_per_vector());
+            if (!allocated_vector)
+                return add_result_t{}.failed("Out of memory!");
+        }
+
+        // Guardar la clave y copiar los bytes del vector en su slot
+        auto on_success = [&](member_ref_t member) {
+            if (config_.enable_key_lookups) {
+                unique_lock_t slot_lock(slot_lookup_mutex_);
+                slot_lookup_.try_emplace(key_and_slot_t{key, static_cast<compressed_slot_t>(member.slot)});
+            }
+            if (copy_vector) {
+                vectors_lookup_[member.slot] = allocated_vector;
+                std::memcpy(vectors_lookup_[member.slot], vector_data, metric_.bytes_per_vector());
+            } else {
+                vectors_lookup_[member.slot] = (byte_t*)vector_data;
+            }
+        };
+
+        return typed_->add_raw(key, on_success);
+    }
+
+    /**
+     * @author Meristyn
+     * @brief Inserción cruda por lotes desde un arreglo contiguo de floats
+     */
+    std::size_t add_raw_batch(f32_t const* vectors, std::size_t count) {
+        std::size_t dim = dimensions();
+        std::size_t inserted = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            auto res = add_raw(static_cast<vector_key_t>(i), vectors + (i * dim));
+            if (!res)
+                break;
+            ++inserted;
+        }
+        return inserted;
+    }
 
     
 

@@ -36,11 +36,12 @@ int main() {
     std::mt19937 rng(42);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
 
+    /* Inserción normal de issues anteriores
     for (int i = 0; i < N_VECTORES; ++i) {
         std::vector<float> vector_data = { dist(rng), dist(rng), dist(rng), dist(rng) };
         index.add(i, vector_data.data());
     }
-
+    */
 
 
     /* Issue#1
@@ -64,13 +65,35 @@ int main() {
 
     */
 
-    // Prueba Issue#5: cambiar el nodo de entrada a 42 y buscar
+    /* Issue#5: cambiar el nodo de entrada a 42 y buscar
     index.set_entry_slot(42);
     assert(index.entry_slot() == 42);
 
     std::vector<float> query = { 0.5f, 0.5f, 0.5f, 0.5f };
     auto results = index.search(query.data(), 5);
     std::cout << "Entry slot: " << index.entry_slot() << " | Resultados: " << results.size() << "\n";
+    */
+
+    // Prueba Issue#6: insertar lote crudo sin conexiones HNSW
+    std::vector<float> lote(N_VECTORES * 4);
+    for (std::size_t i = 0; i < lote.size(); ++i) {
+        lote[i] = dist(rng);
+    }
+
+    std::size_t insertados = index.add_raw_batch(lote.data(), N_VECTORES);
+    assert(insertados == N_VECTORES);
+    assert(index.size() == N_VECTORES);
+    assert(index.max_level() == 0);
+
+    // Debe imprimir 0 vecinos
+    index.print_neighbors(0);
+
+    // Conectar 0 -> 1 manualmente para comprobar que los vectores sí se guardaron y search() los lee
+    index.set_neighbors_level0(0, {1});
+    auto results = index.search(lote.data(), 2);
+    std::cout << "Insertados: " << insertados
+              << " | Top-1 ID: " << results[0].member.key
+              << " | Distancia: " << results[0].distance << "\n";
 
     return 0;
 }
