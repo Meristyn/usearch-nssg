@@ -4,6 +4,11 @@
 #include <random>
 #include <cassert>
 
+//Ahora sí lo bueno
+
+#include <usearch/nssg.hpp>
+#include <chrono>
+
 /*
 Prueba#1 del issue2: Que ejecute aplanando HNSW
 Prueba#2 del issue2: Eliminar código obsoleto con max_level = 0
@@ -12,12 +17,14 @@ Prueba#1 del issue5: Cambiar el nodo de entrada a 42 y buscar
 Código para correr: g++ -std=c++11 -O2 -I./include -pthread cpp/nssg_playground.cpp -o playground && ./playground
 */
 
-#define N_VECTORES 50
+#define N_VECTORES 1000
+#define DIM 32
+#define K_KNN 20
 
 int main() {
     // Empaquetar: dimensiones (4), métrica (l2sq) y tipo escalar (f32)
     unum::usearch::metric_punned_t metric(
-        4, 
+        DIM, 
         unum::usearch::metric_kind_t::l2sq_k, 
         unum::usearch::scalar_kind_t::f32_k
     );
@@ -74,12 +81,12 @@ int main() {
     std::cout << "Entry slot: " << index.entry_slot() << " | Resultados: " << results.size() << "\n";
     */
 
-    // Prueba Issue#6: insertar lote crudo sin conexiones HNSW
-    std::vector<float> lote(N_VECTORES * 4);
+    
+    std::vector<float> lote(N_VECTORES * DIM);
     for (std::size_t i = 0; i < lote.size(); ++i) {
         lote[i] = dist(rng);
     }
-
+    /* /* Prueba Issue#6: insertar lote crudo sin conexiones HNSW
     std::size_t insertados = index.add_raw_batch(lote.data(), N_VECTORES);
     assert(insertados == N_VECTORES);
     assert(index.size() == N_VECTORES);
@@ -94,6 +101,28 @@ int main() {
     std::cout << "Insertados: " << insertados
               << " | Top-1 ID: " << results[0].member.key
               << " | Distancia: " << results[0].distance << "\n";
+    */
+
+    // Prueba Issue#7: grafo k-NN exacto base
+    auto t_inicio = std::chrono::high_resolution_clock::now();
+    auto knn_graph = nssg::build_knn_exact(lote.data(), N_VECTORES, DIM, K_KNN);
+    auto t_fin = std::chrono::high_resolution_clock::now();
+
+    double ms = std::chrono::duration<double, std::milli>(t_fin - t_inicio).count();
+
+    assert(knn_graph.size() == N_VECTORES);
+    assert(knn_graph[0].size() == K_KNN);
+
+    // Verificar que los vecinos del nodo 0 estén ordenados por distancia y sin auto-bucles
+    std::cout << "k-NN exacto (" << N_VECTORES << "x" << DIM << ", k=" << K_KNN
+              << ") construido en " << ms << " ms\n";
+    std::cout << "Top 5 vecinos exactos del nodo 0:\n";
+    for (std::size_t m = 0; m < 5; ++m) {
+        std::size_t id = knn_graph[0][m];
+        assert(id != 0);
+        float d = nssg::l2_squared(lote.data(), lote.data() + id * DIM, DIM);
+        std::cout << "" << m << " ID=" << id << " dist^2=" << d << "\n";
+    }
 
     return 0;
 }
