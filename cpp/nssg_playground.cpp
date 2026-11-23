@@ -20,6 +20,7 @@ Código para correr: g++ -std=c++11 -O2 -I./include -pthread cpp/nssg_playground
 #define N_VECTORES 1000
 #define DIM 32
 #define K_KNN 20
+#define L_CANDIDATOS 100
 
 int main() {
     // Empaquetar: dimensiones (4), métrica (l2sq) y tipo escalar (f32)
@@ -123,6 +124,26 @@ int main() {
         float d = nssg::l2_squared(lote.data(), lote.data() + id * DIM, DIM);
         std::cout << "" << m << " ID=" << id << " dist^2=" << d << "\n";
     }
+    
+    // Prueba Issue#11 y #12: candidatos a 2 saltos sin duplicados y ordenados por distancia
+    auto cand_ids = nssg::get_2hop_candidates(0, knn_graph, L_CANDIDATOS);
+    auto P = nssg::sort_candidates_by_distance(0, cand_ids, lote.data(), DIM);
+
+    assert(P.size() <= L_CANDIDATOS);
+    assert(P.size() > K_KNN); // Confirmar que sí trajo nodos a 2 saltos
+
+    // Verificar orden ascendente, sin auto-bucle ni duplicados
+    for (std::size_t i = 0; i < P.size(); ++i) {
+        assert(P[i].id != 0);
+        if (i > 0) {
+            assert(P[i - 1].dist <= P[i].dist);
+            assert(P[i - 1].id != P[i].id);
+        }
+    }
+
+    std::cout << "\nCandidatos 2-hop para nodo 0: " << P.size() << "\n";
+    std::cout << "Más cercano -> ID=" << P.front().id << " (dist^2=" << P.front().dist << ")\n";
+    std::cout << "Más lejano  -> ID=" << P.back().id << " (dist^2=" << P.back().dist << ")\n";
 
     return 0;
 }
