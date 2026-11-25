@@ -134,4 +134,74 @@ inline std::vector<Neighbor> sort_candidates_by_distance(
     return P;
 }
 
+/**
+ * @author Meristyn
+ * @brief Convierte el ángulo de poda alpha (en grados) a su coseno
+ */
+inline float degrees_to_cos(float alpha_deg) {
+    float rad = alpha_deg * (3.14159265358979323846f / 180.0f);
+    return std::cos(rad);
+}
+
+/**
+ * @author Meristyn
+ * @brief Verifica por Ley de Cosenos si el candidato j queda ocluido por el vecino k (< alpha)
+ */
+inline bool is_occluded_by_angle(
+    float d_ij_sq,
+    float d_ik_sq,
+    float d_jk_sq,
+    float cos_alpha
+) {
+    float denom = 2.0f * std::sqrt(d_ij_sq * d_ik_sq);
+    if (denom <= 1e-12f) return false;
+
+    float cos_theta = (d_ij_sq + d_ik_sq - d_jk_sq) / denom;
+    return cos_theta > cos_alpha;
+}
+
+/**
+ * @author Meristyn
+ * @brief Aplica la poda angular SSG sobre el conjunto ordenado P hasta grado máximo r
+ */
+inline std::vector<std::size_t> prune_neighbors_ssg(
+    std::vector<Neighbor> const& P,
+    float const* vectors,
+    std::size_t dim,
+    std::size_t r,
+    float cos_alpha
+) {
+    std::vector<Neighbor> seleccionados;
+    seleccionados.reserve(r);
+
+    for (std::size_t idx = 0; idx < P.size() && seleccionados.size() < r; ++idx) {
+        Neighbor const& cand = P[idx];
+        float const* vec_cand = vectors + (cand.id * dim);
+        bool ocluido = false;
+
+        // Revisar si algún vecino ya aceptado forma un ángulo menor a alpha con este candidato
+        for (std::size_t s = 0; s < seleccionados.size(); ++s) {
+            Neighbor const& aceptado = seleccionados[s];
+            float d_jk_sq = l2_squared(vec_cand, vectors + (aceptado.id * dim), dim);
+
+            if (is_occluded_by_angle(cand.dist, aceptado.dist, d_jk_sq, cos_alpha)) {
+                ocluido = true;
+                break;
+            }
+        }
+
+        if (!ocluido) {
+            seleccionados.push_back(cand);
+        }
+    }
+
+    // Devolver solo los IDs finales
+    std::vector<std::size_t> resultado;
+    resultado.reserve(seleccionados.size());
+    for (std::size_t i = 0; i < seleccionados.size(); ++i) {
+        resultado.push_back(seleccionados[i].id);
+    }
+    return resultado;
+}
+
 } // namespace nssg

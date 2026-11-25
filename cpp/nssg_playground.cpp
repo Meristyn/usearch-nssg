@@ -21,6 +21,8 @@ Código para correr: g++ -std=c++11 -O2 -I./include -pthread cpp/nssg_playground
 #define DIM 32
 #define K_KNN 20
 #define L_CANDIDATOS 100
+#define R_MAX_DEGREE 32
+#define ALPHA_DEG 60.0f
 
 int main() {
     // Empaquetar: dimensiones (4), métrica (l2sq) y tipo escalar (f32)
@@ -124,7 +126,7 @@ int main() {
         float d = nssg::l2_squared(lote.data(), lote.data() + id * DIM, DIM);
         std::cout << "" << m << " ID=" << id << " dist^2=" << d << "\n";
     }
-    
+
     // Prueba Issue#11 y #12: candidatos a 2 saltos sin duplicados y ordenados por distancia
     auto cand_ids = nssg::get_2hop_candidates(0, knn_graph, L_CANDIDATOS);
     auto P = nssg::sort_candidates_by_distance(0, cand_ids, lote.data(), DIM);
@@ -144,6 +146,35 @@ int main() {
     std::cout << "\nCandidatos 2-hop para nodo 0: " << P.size() << "\n";
     std::cout << "Más cercano -> ID=" << P.front().id << " (dist^2=" << P.front().dist << ")\n";
     std::cout << "Más lejano  -> ID=" << P.back().id << " (dist^2=" << P.back().dist << ")\n";
+
+    // Prueba Issue#13: validar casos geométricos de Ley de Cosenos con alpha = 60°
+    float cos_alpha = nssg::degrees_to_cos(ALPHA_DEG);
+    // Ángulo chico (~25°): debe quedar ocluido
+    assert(nssg::is_occluded_by_angle(1.0f, 1.0f, 0.2f, cos_alpha) == true);
+    // Ángulo recto (90°): NO debe quedar ocluido
+    assert(nssg::is_occluded_by_angle(1.0f, 1.0f, 2.0f, cos_alpha) == false);
+
+    // Prueba Issue#14: construir grafo podado completo sobre los 1000 vectores
+    auto t_poda_ini = std::chrono::high_resolution_clock::now();
+    std::vector<std::vector<std::size_t>> nssg_graph(N_VECTORES);
+    std::size_t total_aristas = 0;
+
+    for (std::size_t i = 0; i < N_VECTORES; ++i) {
+        auto cands = nssg::get_2hop_candidates(i, knn_graph, L_CANDIDATOS);
+        auto P_i = nssg::sort_candidates_by_distance(i, cands, lote.data(), DIM);
+        nssg_graph[i] = nssg::prune_neighbors_ssg(P_i, lote.data(), DIM, R_MAX_DEGREE, cos_alpha);
+        assert(nssg_graph[i].size() <= R_MAX_DEGREE);
+        total_aristas += nssg_graph[i].size();
+    }
+    auto t_poda_fin = std::chrono::high_resolution_clock::now();
+
+    double ms_poda = std::chrono::duration<double, std::milli>(t_poda_fin - t_poda_ini).count();
+    double grado_promedio = static_cast<double>(total_aristas) / N_VECTORES;
+
+    std::cout << "\nPoda angular NSSG (alpha=" << ALPHA_DEG << "°, r=" << R_MAX_DEGREE
+              << ") en " << ms_poda << " ms\n";
+    std::cout << "Grado promedio (AOD): " << grado_promedio
+              << " | Vecinos nodo 0: " << nssg_graph[0].size() << "\n";
 
     return 0;
 }
