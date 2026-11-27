@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <vector>
+#include <random>
 
 namespace nssg {
 
@@ -202,6 +203,176 @@ inline std::vector<std::size_t> prune_neighbors_ssg(
         resultado.push_back(seleccionados[i].id);
     }
     return resultado;
+}
+
+/**
+ * @author Meristyn
+ * @brief Paso 04: Inserta aristas inversas (j -> i) aplicando la poda angular si j supera grado r
+ */
+inline void add_reverse_edges(
+    std::vector<std::vector<std::size_t>>& graph,
+    float const* vectors,
+    std::size_t dim,
+    std::size_t r,
+    float cos_alpha
+) {
+    std::size_t n = graph.size();
+    // Copia de las aristas salientes originales para no iterar sobre las recién agregadas
+    auto original_edges = graph;
+
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t idx = 0; idx < original_edges[i].size(); ++idx) {
+            std::size_t j = original_edges[i][idx];
+
+            // Si i ya está en los vecinos de j, no hacemos nada
+            if (std::find(graph[j].begin(), graph[j].end(), i) != graph[j].end()) {
+                continue;
+            }
+
+            if (graph[j].size() < r) {
+                graph[j].push_back(i);
+            } else {
+                // j ya está lleno: reevaluar sus vecinos + i con la poda angular SSG
+                std::vector<std::size_t> cand_ids = graph[j];
+                cand_ids.push_back(i);
+                auto P_j = sort_candidates_by_distance(j, cand_ids, vectors, dim);
+                graph[j] = prune_neighbors_ssg(P_j, vectors, dim, r, cos_alpha);
+            }
+        }
+    }
+}
+
+/**
+ * @author Meristyn
+ * @brief Paso 05a: Elige s nodos navegadores distintos al azar
+ */
+inline std::vector<std::size_t> select_navigating_nodes(
+    std::size_t n,
+    std::size_t s = 10,
+    unsigned int seed = 42
+) {
+    std::size_t cantidad = std::min(s, n);
+    std::vector<std::size_t> navegadores;
+    navegadores.reserve(cantidad);
+
+    std::mt19937 rng(seed);
+    std::uniform_int_distribution<std::size_t> dist(0, n - 1);
+
+    while (navegadores.size() < cantidad) {
+        std::size_t id = dist(rng);
+        if (std::find(navegadores.begin(), navegadores.end(), id) == navegadores.end()) {
+            navegadores.push_back(id);
+        }
+    }
+    return navegadores;
+}
+
+/**
+ * @author Meristyn
+ * @brief Cuenta cuántos nodos son alcanzables con DFS iterativo desde un nodo inicial
+ */
+inline std::size_t count_reachable_dfs(
+    std::size_t start_node,
+    std::vector<std::vector<std::size_t>> const& graph
+) {
+    std::size_t n = graph.size();
+    if (start_node >= n) return 0;
+
+    std::vector<char> visitado(n, 0);
+    std::vector<std::size_t> pila;
+    pila.push_back(start_node);
+    visitado[start_node] = 1;
+    std::size_t cont = 0;
+
+    while (!pila.empty()) {
+        std::size_t actual = pila.back();
+        pila.pop_back();
+        ++cont;
+
+        for (std::size_t i = 0; i < graph[actual].size(); ++i) {
+            std::size_t vecino = graph[actual][i];
+            if (!visitado[vecino]) {
+                visitado[vecino] = 1;
+                pila.push_back(vecino);
+            }
+        }
+    }
+    return cont;
+}
+
+/**
+ * @author Meristyn
+ * @brief Paso 05b: Recorre con DFS desde los navegadores y conecta componentes aislados
+ */
+inline std::size_t ensure_connectivity_dfs(
+    std::vector<std::vector<std::size_t>>& graph,
+    std::vector<std::vector<std::size_t>> const& knn_graph,
+    std::vector<std::size_t> const& navigating_nodes,
+    std::size_t r
+) {
+    std::size_t n = graph.size();
+    if (n == 0 || navigating_nodes.empty()) return 0;
+
+    std::vector<char> visitado(n, 0);
+    std::vector<std::size_t> pila;
+    std::size_t aristas_puente = 0;
+
+    auto marcar_componente = [&](std::size_t inicio) {
+        pila.push_back(inicio);
+        visitado[inicio] = 1;
+        while (!pila.empty()) {
+            std::size_t actual = pila.back();
+            pila.pop_back();
+            for (std::size_t i = 0; i < graph[actual].size(); ++i) {
+                std::size_t vecino = graph[actual][i];
+                if (!visitado[vecino]) {
+                    visitado[vecino] = 1;
+                    pila.push_back(vecino);
+                }
+            }
+        }
+    };
+
+    // Arrancar DFS desde el primer nodo navegador
+    marcar_componente(navigating_nodes[0]);
+
+    // Conectar cualquier nodo que haya quedado inalcanzable
+    for (std::size_t u = 0; u < n; ++u) {
+        if (visitado[u]) continue;
+
+        // Buscar primero un vecino cercano (del k-NN) que ya esté visitado y tenga espacio (< r)
+        std::size_t puente = n;
+        for (std::size_t i = 0; i < knn_graph[u].size(); ++i) {
+            std::size_t cand = knn_graph[u][i];
+            if (visitado[cand] && graph[cand].size() < r) {
+                puente = cand;
+                break;
+            }
+        }
+
+        // Si ninguno sirvió, buscar cualquier nodo visitado con espacio
+        if (puente == n) {
+            for (std::size_t v = 0; v < n; ++v) {
+                if (visitado[v] && graph[v].size() < r) {
+                    puente = v;
+                    break;
+                }
+            }
+        }
+
+        // Agregar arista puente -> u (o reemplazar el último vecino si todo estuviera lleno)
+        if (puente < n) {
+            graph[puente].push_back(u);
+        } else {
+            graph[navigating_nodes[0]].back() = u;
+        }
+        ++aristas_puente;
+
+        // Expandir DFS desde u para marcar todo su componente
+        marcar_componente(u);
+    }
+
+    return aristas_puente;
 }
 
 } // namespace nssg

@@ -171,10 +171,32 @@ int main() {
     double ms_poda = std::chrono::duration<double, std::milli>(t_poda_fin - t_poda_ini).count();
     double grado_promedio = static_cast<double>(total_aristas) / N_VECTORES;
 
-    std::cout << "\nPoda angular NSSG (alpha=" << ALPHA_DEG << "°, r=" << R_MAX_DEGREE
-              << ") en " << ms_poda << " ms\n";
-    std::cout << "Grado promedio (AOD): " << grado_promedio
-              << " | Vecinos nodo 0: " << nssg_graph[0].size() << "\n";
+    std::cout << "\nPoda angular NSSG (alpha=" << ALPHA_DEG << "°, r=" << R_MAX_DEGREE << ") en " << ms_poda << " ms\n";
+    std::cout << "Grado promedio (AOD): " << grado_promedio << " | Vecinos nodo 0: " << nssg_graph[0].size() << "\n";
+
+    // Prueba Issue#15: insertar aristas inversas respetando el tope r
+    nssg::add_reverse_edges(nssg_graph, lote.data(), DIM, R_MAX_DEGREE, cos_alpha);
+
+    std::size_t total_aristas_inv = 0;
+    for (std::size_t i = 0; i < N_VECTORES; ++i) {
+        assert(nssg_graph[i].size() <= R_MAX_DEGREE);
+        total_aristas_inv += nssg_graph[i].size();
+    }
+    std::cout << "AOD tras aristas inversas: "
+              << (static_cast<double>(total_aristas_inv) / N_VECTORES) << "\n";
+
+    // Prueba Issue#16 y #17: elegir 10 navegadores y asegurar 100% conectividad con DFS
+    auto navegadores = nssg::select_navigating_nodes(N_VECTORES, 10, 42);
+    assert(navegadores.size() == 10);
+
+    std::size_t antes_dfs = nssg::count_reachable_dfs(navegadores[0], nssg_graph);
+    std::size_t puentes = nssg::ensure_connectivity_dfs(nssg_graph, knn_graph, navegadores, R_MAX_DEGREE);
+    std::size_t despues_dfs = nssg::count_reachable_dfs(navegadores[0], nssg_graph);
+
+    assert(despues_dfs == N_VECTORES);
+    std::cout << "Conectividad DFS desde navegador [" << navegadores[0] << "]: "
+              << antes_dfs << " -> " << despues_dfs << "/" << N_VECTORES
+              << " (puentes agregados: " << puentes << ")\n";
 
     return 0;
 }
