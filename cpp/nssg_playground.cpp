@@ -194,9 +194,56 @@ int main() {
     std::size_t despues_dfs = nssg::count_reachable_dfs(navegadores[0], nssg_graph);
 
     assert(despues_dfs == N_VECTORES);
-    std::cout << "Conectividad DFS desde navegador [" << navegadores[0] << "]: "
-              << antes_dfs << " -> " << despues_dfs << "/" << N_VECTORES
-              << " (puentes agregados: " << puentes << ")\n";
+    std::cout << "Conectividad DFS desde navegador [" << navegadores[0] << "]: "<< antes_dfs << " -> " << despues_dfs << "/" << N_VECTORES<< " (puentes agregados: " << puentes << ")\n";
+
+    // Prueba Issue#18: volcar grafo NSSG a USearch y evaluar Recall@10 sobre 100 consultas
+    nssg::load_nssg_into_usearch(index, lote.data(), N_VECTORES, nssg_graph, navegadores);
+    assert(index.size() == N_VECTORES);
+    assert(index.max_level() == 0);
+
+    const std::size_t N_QUERIES = 100;
+    const std::size_t TOP_K = 10;
+    std::vector<float> queries(N_QUERIES * DIM);
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+        queries[i] = dist(rng);
+    }
+
+    std::size_t aciertos_totales = 0;
+    auto t_busq_ini = std::chrono::high_resolution_clock::now();
+
+    for (std::size_t q = 0; q < N_QUERIES; ++q) {
+        float const* q_vec = queries.data() + (q * DIM);
+
+        // Búsqueda NSSG usando USearch + mejor navegador
+        auto results = nssg::search_nssg(index, q_vec, TOP_K, lote.data(), DIM, navegadores);
+
+        // Ground truth exacto por fuerza bruta para esta consulta
+        std::vector<nssg::Neighbor> exacto(N_VECTORES);
+        for (std::size_t i = 0; i < N_VECTORES; ++i) {
+            exacto[i] = {i, nssg::l2_squared(q_vec, lote.data() + (i * DIM), DIM)};
+        }
+        std::partial_sort(exacto.begin(), exacto.begin() + TOP_K, exacto.end());
+
+        // Contar cuántos resultados de NSSG están en el Top-10 exacto
+        for (std::size_t r = 0; r < results.size(); ++r) {
+            std::size_t pred_id = static_cast<std::size_t>(results[r].member.key);
+            for (std::size_t g = 0; g < TOP_K; ++g) {
+                if (pred_id == exacto[g].id) {
+                    ++aciertos_totales;
+                    break;
+                }
+            }
+        }
+    }
+
+    auto t_busq_fin = std::chrono::high_resolution_clock::now();
+    double ms_busq = std::chrono::duration<double, std::milli>(t_busq_fin - t_busq_ini).count();
+    double recall_10 = (static_cast<double>(aciertos_totales) / (N_QUERIES * TOP_K)) * 100.0;
+
+    std::cout << "\nPrueba\n";
+    std::cout << "maximo nivel: " << index.max_level() << " | size: " << index.size() << "\n";
+    std::cout << "Recall@10 (" << N_QUERIES << " queries): " << recall_10 << "%\n";
+    std::cout << "Tiempo total (con ground truth): " << ms_busq << " ms\n";
 
     return 0;
 }

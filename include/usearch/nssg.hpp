@@ -71,7 +71,6 @@ inline std::vector<std::vector<std::size_t>> build_knn_exact(
 }
 
 /**
- * @author Meristyn
  * @brief Recolecta candidatos a 1 y 2 saltos desde el grafo k-NN sin duplicados hasta tamaño l
  */
 inline std::vector<std::size_t> get_2hop_candidates(
@@ -112,7 +111,6 @@ inline std::vector<std::size_t> get_2hop_candidates(
 }
 
 /**
- * @author Meristyn
  * @brief Calcula distancias al nodo base y ordena el conjunto candidato P de menor a mayor
  */
 inline std::vector<Neighbor> sort_candidates_by_distance(
@@ -136,7 +134,6 @@ inline std::vector<Neighbor> sort_candidates_by_distance(
 }
 
 /**
- * @author Meristyn
  * @brief Convierte el ángulo de poda alpha (en grados) a su coseno
  */
 inline float degrees_to_cos(float alpha_deg) {
@@ -145,7 +142,6 @@ inline float degrees_to_cos(float alpha_deg) {
 }
 
 /**
- * @author Meristyn
  * @brief Verifica por Ley de Cosenos si el candidato j queda ocluido por el vecino k (< alpha)
  */
 inline bool is_occluded_by_angle(
@@ -162,7 +158,6 @@ inline bool is_occluded_by_angle(
 }
 
 /**
- * @author Meristyn
  * @brief Aplica la poda angular SSG sobre el conjunto ordenado P hasta grado máximo r
  */
 inline std::vector<std::size_t> prune_neighbors_ssg(
@@ -206,7 +201,6 @@ inline std::vector<std::size_t> prune_neighbors_ssg(
 }
 
 /**
- * @author Meristyn
  * @brief Paso 04: Inserta aristas inversas (j -> i) aplicando la poda angular si j supera grado r
  */
 inline void add_reverse_edges(
@@ -243,7 +237,6 @@ inline void add_reverse_edges(
 }
 
 /**
- * @author Meristyn
  * @brief Paso 05a: Elige s nodos navegadores distintos al azar
  */
 inline std::vector<std::size_t> select_navigating_nodes(
@@ -268,7 +261,6 @@ inline std::vector<std::size_t> select_navigating_nodes(
 }
 
 /**
- * @author Meristyn
  * @brief Cuenta cuántos nodos son alcanzables con DFS iterativo desde un nodo inicial
  */
 inline std::size_t count_reachable_dfs(
@@ -301,7 +293,6 @@ inline std::size_t count_reachable_dfs(
 }
 
 /**
- * @author Meristyn
  * @brief Paso 05b: Recorre con DFS desde los navegadores y conecta componentes aislados
  */
 inline std::size_t ensure_connectivity_dfs(
@@ -373,6 +364,82 @@ inline std::size_t ensure_connectivity_dfs(
     }
 
     return aristas_puente;
+}
+
+/**
+ * @brief Parámetros principales de construcción de NSSG
+ */
+struct NSSGConfig {
+    std::size_t k = 20;            // Vecinos en el grafo k-NN inicial
+    std::size_t l = 100;           // Tamaño máximo del conjunto candidato 2-hop (P)
+    std::size_t r = 32;            // Grado máximo saliente tras la poda (capacidad nivel 0)
+    float alpha_deg = 60.0f;       // Ángulo de poda en grados
+    std::size_t s_navigators = 10; // Cantidad de nodos de navegación
+    unsigned int seed = 42;
+};
+
+/**
+ * @brief Selecciona el nodo navegador más cercano al vector de consulta q
+ */
+inline std::size_t find_best_navigator(
+    float const* query,
+    float const* vectors,
+    std::size_t dim,
+    std::vector<std::size_t> const& navigating_nodes
+) {
+    std::size_t mejor_id = navigating_nodes[0];
+    float mejor_dist = l2_squared(query, vectors + (mejor_id * dim), dim);
+
+    for (std::size_t i = 1; i < navigating_nodes.size(); ++i) {
+        std::size_t id = navigating_nodes[i];
+        float d = l2_squared(query, vectors + (id * dim), dim);
+        if (d < mejor_dist) {
+            mejor_dist = d;
+            mejor_id = id;
+        }
+    }
+    return mejor_id;
+}
+
+/**
+ * @brief Paso 06: Vuelca los vectores y la topología NSSG al nivel 0 de USearch
+ */
+template <typename index_at>
+inline void load_nssg_into_usearch(
+    index_at& index,
+    float const* vectors,
+    std::size_t n,
+    std::vector<std::vector<std::size_t>> const& nssg_graph,
+    std::vector<std::size_t> const& navigating_nodes
+) {
+    index.add_raw_batch(vectors, n);
+
+    for (std::size_t i = 0; i < n; ++i) {
+        index.set_neighbors_level0(i, nssg_graph[i]);
+    }
+
+    if (!navigating_nodes.empty()) {
+        index.set_entry_slot(navigating_nodes[0]);
+    }
+}
+
+/**
+ * @brief Ejecuta la búsqueda en USearch iniciando desde el navegador más cercano a q
+ */
+template <typename index_at>
+inline auto search_nssg(
+    index_at& index,
+    float const* query,
+    std::size_t wanted,
+    float const* vectors,
+    std::size_t dim,
+    std::vector<std::size_t> const& navigating_nodes
+) -> decltype(index.search(query, wanted)) {
+    if (!navigating_nodes.empty()) {
+        std::size_t mejor_nav = find_best_navigator(query, vectors, dim, navigating_nodes);
+        index.set_entry_slot(mejor_nav);
+    }
+    return index.search(query, wanted);
 }
 
 } // namespace nssg
