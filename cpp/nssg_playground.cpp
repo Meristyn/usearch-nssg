@@ -240,10 +240,33 @@ int main() {
     double ms_busq = std::chrono::duration<double, std::milli>(t_busq_fin - t_busq_ini).count();
     double recall_10 = (static_cast<double>(aciertos_totales) / (N_QUERIES * TOP_K)) * 100.0;
 
-    std::cout << "\nPrueba\n";
+    std::cout << "\nPrueba End-to-End con nssg en usearch\n";
     std::cout << "maximo nivel: " << index.max_level() << " | size: " << index.size() << "\n";
     std::cout << "Recall@10 (" << N_QUERIES << " queries): " << recall_10 << "%\n";
     std::cout << "Tiempo total (con ground truth): " << ms_busq << " ms\n";
+
+    // Prueba Issue#8, #9 y #10: comparar NN-Descent contra k-NN exacto
+    auto t_nnd_ini = std::chrono::high_resolution_clock::now();
+    auto knn_nnd = nssg::build_knn_nndescent(lote.data(), N_VECTORES, DIM, K_KNN);
+    auto t_nnd_fin = std::chrono::high_resolution_clock::now();
+    double ms_nnd = std::chrono::duration<double, std::milli>(t_nnd_fin - t_nnd_ini).count();
+
+    std::size_t coincidencias_knn = 0;
+    for (std::size_t i = 0; i < N_VECTORES; ++i) {
+        for (std::size_t a = 0; a < knn_nnd[i].size(); ++a) {
+            for (std::size_t b = 0; b < knn_graph[i].size(); ++b) {
+                if (knn_nnd[i][a] == knn_graph[i][b]) {
+                    ++coincidencias_knn;
+                    break;
+                }
+            }
+        }
+    }
+    double knn_recall = (static_cast<double>(coincidencias_knn) / (N_VECTORES * K_KNN)) * 100.0;
+    std::cout << "\nPrueba nn-descent\n";
+    std::cout << "Tiempo del nn descent (" << N_VECTORES << "x" << DIM << ", k=" << K_KNN
+              << "): " << ms_nnd << " ms | Recall vs k-NN exacto: " << knn_recall << "%\n";
+    assert(knn_recall >= 90.0);
 
     return 0;
 }

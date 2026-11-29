@@ -442,4 +442,173 @@ inline auto search_nssg(
     return index.search(query, wanted);
 }
 
+/**
+ * @brief Entrada interna de NN-Descent con bandera is_new para evitar comparaciones repetidas
+ */
+struct NNEntry {
+    std::size_t id;
+    float dist;
+    bool is_new;
+
+    bool operator<(NNEntry const& other) const {
+        return dist < other.dist;
+    }
+};
+
+/**
+ * @brief Inserta un vecino en la lista ordenada de tamaño k si mejora la distancia y no existe
+ */
+inline bool try_insert_neighbor(
+    std::vector<NNEntry>& lista,
+    std::size_t id,
+    float dist,
+    std::size_t k
+) {
+    if (lista.size() >= k && dist >= lista.back().dist) {
+        return false;
+    }
+    for (std::size_t i = 0; i < lista.size(); ++i) {
+        if (lista[i].id == id) return false;
+    }
+
+    if (lista.size() < k) {
+        lista.push_back({id, dist, true});
+    } else {
+        lista.back() = {id, dist, true};
+    }
+
+    // Mantener la lista ordenada por distancia ascendente
+    std::size_t pos = lista.size() - 1;
+    while (pos > 0 && lista[pos].dist < lista[pos - 1].dist) {
+        std::swap(lista[pos], lista[pos - 1]);
+        --pos;
+    }
+    return true;
+}
+
+/** *
+ * @brief Paso 01: Construye el grafo k-NN aproximado mediante NN-Descent (init + reverse + join)
+ */
+inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
+    float const* vectors,
+    std::size_t n,
+    std::size_t dim,
+    std::size_t k,
+    std::size_t max_iter = 15,
+    float delta = 0.001f,
+    unsigned int seed = 42
+) {
+    std::vector<std::vector<std::size_t>> knn_graph(n);
+    if (n <= 1 || k == 0) return knn_graph;
+
+    std::size_t k_real = std::min(k, n - 1);
+    std::vector<std::vector<NNEntry>> graph(n);
+
+    // #08: Inicialización aleatoria sin duplicados ni auto-bucles
+    std::mt19937 rng(seed);
+    std::uniform_int_distribution<std::size_t> dist_id(0, n - 1);
+
+    for (std::size_t i = 0; i < n; ++i) {
+        graph[i].reserve(k_real);
+        float const* vec_i = vectors + (i * dim);
+
+        while (graph[i].size() < k_real) {
+            std::size_t cand = dist_id(rng);
+            if (cand == i) continue;
+
+            bool repetido = false;
+            for (std::size_t j = 0; j < graph[i].size(); ++j) {
+                if (graph[i][j].id == cand) {
+                    repetido = true;
+                    break;
+                }
+            }
+            if (repetido) continue;
+
+            float d = l2_squared(vec_i, vectors + (cand * dim), dim);
+            graph[i].push_back({cand, d, true});
+        }
+        std::sort(graph[i].begin(), graph[i].end());
+    }
+
+    // #09 y #10: Listas inversas + bucle de refinamiento local hasta converger
+    std::size_t umbral = static_cast<std::size_t>(delta * static_cast<float>(n * k_real));
+
+    for (std::size_t iter = 0; iter < max_iter; ++iter) {
+        std::vector<std::vector<std::size_t>> new_pool(n);
+        std::vector<std::vector<std::size_t>> old_pool(n);
+        std::vector<std::vector<std::size_t>> new_rev(n);
+        std::vector<std::vector<std::size_t>> old_rev(n);
+
+        // Separar vecinos nuevos/viejos y construir listas inversas
+        for (std::size_t u = 0; u < n; ++u) {
+            for (std::size_t i = 0; i < graph[u].size(); ++i) {
+                std::size_t v = graph[u][i].id;
+                if (graph[u][i].is_new) {
+                    new_pool[u].push_back(v);
+                    new_rev[v].push_back(u);
+                    graph[u][i].is_new = false;
+                } else {
+                    old_pool[u].push_back(v);
+                    old_rev[v].push_back(u);
+                }
+            }
+        }
+
+        // Unir vecinos directos con inversos (limitando inversos a k_real para evitar hubs lentos)
+        for (std::size_t u = 0; u < n; ++u) {
+            std::size_t lim_new = std::min(new_rev[u].size(), k_real);
+            for (std::size_t i = 0; i < lim_new; ++i) {
+                new_pool[u].push_back(new_rev[u][i]);
+            }
+            std::size_t lim_old = std::min(old_rev[u].size(), k_real);
+            for (std::size_t i = 0; i < lim_old; ++i) {
+                old_pool[u].push_back(old_rev[u][i]);
+            }
+        }
+
+        // Refinamiento local: comparar nuevo-nuevo y nuevo-viejo
+        std::size_t updates = 0;
+        for (std::size_t u = 0; u < n; ++u) {
+            auto const& nuevos = new_pool[u];
+            auto const& viejos = old_pool[u];
+
+            for (std::size_t i = 0; i < nuevos.size(); ++i) {
+                std::size_t a = nuevos[i];
+                float const* vec_a = vectors + (a * dim);
+
+                for (std::size_t j = i + 1; j < nuevos.size(); ++j) {
+                    std::size_t b = nuevos[j];
+                    if (a == b) continue;
+                    float d = l2_squared(vec_a, vectors + (b * dim), dim);
+                    if (try_insert_neighbor(graph[a], b, d, k_real)) ++updates;
+                    if (try_insert_neighbor(graph[b], a, d, k_real)) ++updates;
+                }
+
+                for (std::size_t j = 0; j < viejos.size(); ++j) {
+                    std::size_t b = viejos[j];
+                    if (a == b) continue;
+                    float d = l2_squared(vec_a, vectors + (b * dim), dim);
+                    if (try_insert_neighbor(graph[a], b, d, k_real)) ++updates;
+                    if (try_insert_neighbor(graph[b], a, d, k_real)) ++updates;
+                }
+            }
+        }
+
+        if (updates <= umbral) {
+            break;
+        }
+    }
+
+    // Extraer solo los IDs finales
+    for (std::size_t i = 0; i < n; ++i) {
+        knn_graph[i].resize(graph[i].size());
+        for (std::size_t j = 0; j < graph[i].size(); ++j) {
+            knn_graph[i][j] = graph[i][j].id;
+        }
+    }
+
+    return knn_graph;
+}
+
 } // namespace nssg
