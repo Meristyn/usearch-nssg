@@ -611,4 +611,53 @@ inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
     return knn_graph;
 }
 
+/**
+ * @brief Resultado de construir un grafo NSSG completo
+ */
+struct NSSGBuildResult {
+    std::vector<std::vector<std::size_t>> graph;
+    std::vector<std::size_t> navigating_nodes;
+    double aod = 0.0;
+    std::size_t bridges_added = 0;
+};
+
+/**
+ * @brief Pipeline completo de construcción NSSG (k-NN + poda angular + inversas + DFS)
+ */
+inline NSSGBuildResult build_nssg(
+    float const* vectors,
+    std::size_t n,
+    std::size_t dim,
+    NSSGConfig const& cfg = NSSGConfig{},
+    bool use_nndescent = true
+) {
+    NSSGBuildResult res;
+    res.graph.resize(n);
+    if (n == 0) return res;
+
+    auto knn_graph = use_nndescent
+        ? build_knn_nndescent(vectors, n, dim, cfg.k, 15, 0.001f, cfg.seed)
+        : build_knn_exact(vectors, n, dim, cfg.k);
+
+    float cos_alpha = degrees_to_cos(cfg.alpha_deg);
+    #pragma omp parallel for schedule(dynamic, 64)
+    for (std::size_t i = 0; i < n; ++i) {
+        auto cands = get_2hop_candidates(i, knn_graph, cfg.l);
+        auto P_i = sort_candidates_by_distance(i, cands, vectors, dim);
+        res.graph[i] = prune_neighbors_ssg(P_i, vectors, dim, cfg.r, cos_alpha);
+    }
+
+    add_reverse_edges(res.graph, vectors, dim, cfg.r, cos_alpha);
+    res.navigating_nodes = select_navigating_nodes(n, cfg.s_navigators, cfg.seed);
+    res.bridges_added = ensure_connectivity_dfs(res.graph, knn_graph, res.navigating_nodes, cfg.r);
+
+    std::size_t total_aristas = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        total_aristas += res.graph[i].size();
+    }
+    res.aod = static_cast<double>(total_aristas) / static_cast<double>(n);
+
+    return res;
+}
+
 } // namespace nssg

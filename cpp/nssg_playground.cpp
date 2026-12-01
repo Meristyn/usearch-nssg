@@ -8,6 +8,7 @@
 
 #include <usearch/nssg.hpp>
 #include <chrono>
+#include <omp.h>
 
 /*
 Prueba#1 del issue2: Que ejecute aplanando HNSW
@@ -15,9 +16,11 @@ Prueba#2 del issue2: Eliminar código obsoleto con max_level = 0
 Prueba#1 del issue5: Cambiar el nodo de entrada a 42 y buscar
 
 Código para correr: g++ -std=c++11 -O2 -I./include -pthread cpp/nssg_playground.cpp -o playground && ./playground
+
+Para correr con OpenMP: g++ -std=c++11 -O2 -fopenmp -I./include -pthread cpp/nssg_playground.cpp -o playground && ./playground
 */
 
-#define N_VECTORES 1000
+#define N_VECTORES 10000
 #define DIM 32
 #define K_KNN 20
 #define L_CANDIDATOS 100
@@ -267,6 +270,20 @@ int main() {
     std::cout << "Tiempo del nn descent (" << N_VECTORES << "x" << DIM << ", k=" << K_KNN
               << "): " << ms_nnd << " ms | Recall vs k-NN exacto: " << knn_recall << "%\n";
     assert(knn_recall >= 90.0);
+
+
+    // Prueba Issue#19: medir speedup de la poda angular con 1, 2, 4, 8 hilos
+    nssg::NSSGConfig cfg;
+    double tiempo_1 = 0.0;
+    for (int hilos : {1, 2, 4, 8}) {
+        omp_set_num_threads(hilos);
+        auto t0 = std::chrono::high_resolution_clock::now();
+        auto res = nssg::build_nssg(lote.data(), N_VECTORES, DIM, cfg, true);
+        auto t1 = std::chrono::high_resolution_clock::now();
+        double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        if (hilos == 1) tiempo_1 = ms;
+        std::cout << "Hilos=" << hilos << "  " << ms << " ms  speedup=" << (tiempo_1 / ms) << "x  AOD=" << res.aod << "\n";
+    }
 
     return 0;
 }
