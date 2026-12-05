@@ -1,10 +1,4 @@
-/**
- * @file nssg_benchmark.cpp
- * @brief Benchmark comparativo entre USearch-HNSW y USearch-NSSG.
- *
- * Compilar con -DBENCH_HNSW e incluir los headers originales de USearch mide
- * el baseline multicapa; sin esa macro mide la versión plana con NSSG.
- */
+// con BENCH_HNSW corre el original con capas, sin eso corre NSSG
 #include <usearch/dataset_io.hpp>
 #include <usearch/index_dense.hpp>
 #ifndef BENCH_HNSW
@@ -21,9 +15,6 @@
 #include <string>
 #include <vector>
 
-/**
- * @brief Métricas fijas de un índice ya construido para registrar en el CSV.
- */
 struct BuildMetrics {
     std::string algo;
     float alpha_deg = 0.0f;
@@ -32,11 +23,6 @@ struct BuildMetrics {
     double aod = 0.0;
 };
 
-/**
- * @brief Calcula Recall@k promedio sobre todas las consultas.
- * @param found Matriz aplanada (gt.n * k) con los IDs devueltos por el índice.
- * @param gt Ground truth exacto precalculado (al menos k vecinos por fila).
- */
 static double compute_recall(
     std::vector<std::size_t> const& found,
     nssg::IntDataset const& gt,
@@ -61,12 +47,6 @@ static double compute_recall(
     return static_cast<double>(hits) / static_cast<double>(gt.n * k);
 }
 
-/**
- * @brief Evalúa el mismo índice variando ef_search y agrega los resultados al CSV.
- *
- * Reutilizar el índice cambiando solo expansion_search genera la curva
- * Recall vs QPS sin reconstruir el grafo en cada punto.
- */
 template <typename index_at, typename search_fn_at>
 static void run_sweep(
     index_at& index,
@@ -85,7 +65,7 @@ static void run_sweep(
         index.change_expansion_search(ef);
         std::fill(found.begin(), found.end(), missing);
 
-        // Calentamiento breve para estabilizar caché antes de medir latencia.
+        // unas consultas antes para no medir en frio
         std::size_t warmup = std::min<std::size_t>(10, queries.n);
         for (std::size_t q = 0; q < warmup; ++q) {
             search_fn(queries.data.data() + q * queries.dim, k);
@@ -105,12 +85,12 @@ static void run_sweep(
         double recall = compute_recall(found, gt, k);
 
         std::cout << meta.algo
-                  << " | k=" << k
-                  << " | ef=" << ef
-                  << " | recall=" << std::fixed << std::setprecision(4) << recall
-                  << " | qps=" << std::setprecision(1) << qps
-                  << " | build_ms=" << meta.build_ms
-                  << " | mem_mb=" << std::setprecision(2) << meta.mem_mb << "\n";
+                  << " k=" << k
+                  << " ef=" << ef
+                  << " recall=" << std::fixed << std::setprecision(4) << recall
+                  << " qps=" << std::setprecision(1) << qps
+                  << " build=" << meta.build_ms << "ms"
+                  << " mem=" << std::setprecision(2) << meta.mem_mb << "MB\n";
 
         csv << meta.algo << ","
             << meta.alpha_deg << ","
@@ -125,11 +105,6 @@ static void run_sweep(
     }
 }
 
-/**
- * @brief Abre el CSV en modo append y escribe la cabecera solo si está vacío.
- *
- * Permite acumular corridas de HNSW y distintos valores de alpha en un solo archivo.
- */
 static std::ofstream open_csv(std::string const& path) {
     bool is_empty = true;
     std::ifstream check(path);
@@ -159,11 +134,11 @@ int main(int argc, char** argv) {
         unum::usearch::scalar_kind_t::f32_k
     );
 
-    // connectivity=16 fija connectivity_base=32 en nivel 0, igualando el r=32 de NSSG.
+    // con conectividad 16 usearch deja el doble de vecinos en nivel 0, igual que el tope de NSSG
     unum::usearch::index_dense_config_t index_cfg(16, 128, 64);
     auto made = unum::usearch::index_dense_t::make(metric, index_cfg);
     if (!made) {
-        std::cerr << "Error al crear el índice: " << made.error.what() << "\n";
+        std::cerr << "no se pudo crear el indice: " << made.error.what() << "\n";
         return 1;
     }
     auto index = std::move(made.index);
@@ -171,7 +146,7 @@ int main(int argc, char** argv) {
 
     std::ofstream csv = open_csv(csv_path);
     if (!csv) {
-        std::cerr << "No se pudo escribir en " << csv_path << "\n";
+        std::cerr << "no se pudo abrir " << csv_path << "\n";
         return 1;
     }
 
@@ -197,13 +172,13 @@ int main(int argc, char** argv) {
         return index.search(q, k);
     };
 
-    std::cout << "HNSW construido en " << meta.build_ms << " ms | max_level="
-              << index.max_level() << " | mem=" << meta.mem_mb << " MB\n";
+    std::cout << "HNSW listo en " << meta.build_ms << " ms, max_level="
+              << index.max_level() << ", mem=" << meta.mem_mb << " MB\n";
     run_sweep(index, search_fn, queries, gt, 10, ef_k10, meta, csv);
     run_sweep(index, search_fn, queries, gt, 100, ef_k100, meta, csv);
 #else
     nssg::NSSGConfig nssg_cfg;
-    // k=50 y l=200 dan un grafo k-NN inicial más denso para 128D antes de podar a r=32.
+    // valores mas altos al inicio para armar un grafo base mas denso antes de podar
     nssg_cfg.k = 50;
     nssg_cfg.l = 200;
     nssg_cfg.r = 32;
@@ -227,11 +202,11 @@ int main(int argc, char** argv) {
         return nssg::search_nssg(index, q, k, base.data.data(), base.dim, built.navigating_nodes);
     };
 
-    std::cout << "NSSG (alpha=" << alpha_deg << ") construido en " << meta.build_ms
-              << " ms | max_level=" << index.max_level()
-              << " | aod=" << meta.aod
-              << " | puentes=" << built.bridges_added
-              << " | mem=" << meta.mem_mb << " MB\n";
+    std::cout << "NSSG alpha=" << alpha_deg << " listo en " << meta.build_ms
+              << " ms, nivel=" << index.max_level()
+              << ", aod=" << meta.aod
+              << ", puentes=" << built.bridges_added
+              << ", mem=" << meta.mem_mb << " MB\n";
     run_sweep(index, search_fn, queries, gt, 10, ef_k10, meta, csv);
     run_sweep(index, search_fn, queries, gt, 100, ef_k100, meta, csv);
 #endif

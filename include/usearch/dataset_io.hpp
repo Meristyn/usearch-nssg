@@ -1,11 +1,3 @@
-/**
- * @file dataset_io.hpp
- * @brief Carga de datasets vectoriales en formato binario (.fbin / .ibin).
- *
- * Cada archivo empieza con dos uint32 (cantidad de vectores y dimensión)
- * seguidos de la matriz contigua en memoria (row-major). Convertir desde HDF5
- * a este formato evita enlazar librerías de HDF5 en C++.
- */
 #pragma once
 
 #include <cstdint>
@@ -16,9 +8,6 @@
 
 namespace nssg {
 
-/**
- * @brief Matriz densa contigua en memoria de n filas y dim columnas.
- */
 template <typename T>
 struct MatrixDataset {
     std::size_t n = 0;
@@ -29,10 +18,7 @@ struct MatrixDataset {
 using FloatDataset = MatrixDataset<float>;
 using IntDataset = MatrixDataset<int32_t>;
 
-/**
- * @brief Lee una matriz binaria con cabecera [uint32 n, uint32 dim].
- * @throws std::runtime_error si el archivo no se puede abrir.
- */
+// el archivo empieza con cantidad y dimension y luego vienen todos los datos seguidos
 template <typename T>
 inline MatrixDataset<T> load_bin(std::string const& path) {
     std::ifstream in(path, std::ios::binary);
@@ -51,12 +37,10 @@ inline MatrixDataset<T> load_bin(std::string const& path) {
     return ds;
 }
 
-/** @brief Carga vectores float32 desde un archivo .fbin. */
 inline FloatDataset load_fbin(std::string const& path) {
     return load_bin<float>(path);
 }
 
-/** @brief Carga índices int32 (ground truth) desde un archivo .ibin. */
 inline IntDataset load_ibin(std::string const& path) {
     return load_bin<int32_t>(path);
 }

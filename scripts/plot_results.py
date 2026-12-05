@@ -1,5 +1,3 @@
-"""Genera las figuras de benchmark (HNSW vs NSSG y sensibilidad de alpha) en PNG."""
-
 import csv
 import os
 from collections import defaultdict
@@ -8,13 +6,12 @@ import matplotlib.pyplot as plt
 
 
 def load_rows(path):
-    """Lee un CSV del benchmark convirtiendo cada columna numérica a su tipo."""
     rows = []
     with open(path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             rows.append({
                 "algo": row["algo"],
-                # El flujo C++ alterna entre "60" y "60.00" tras activar std::fixed.
+                # a veces viene con decimales desde el csv
                 "alpha": int(round(float(row["alpha"]))),
                 "k": int(row["k"]),
                 "ef": int(row["ef_search"]),
@@ -28,7 +25,6 @@ def load_rows(path):
 
 
 def plot_hnsw_vs_nssg(rows, out_path):
-    """Compara curvas Recall vs QPS entre HNSW y NSSG para k=10 y k=100."""
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.2))
     styles = {
         "HNSW": {"color": "#1f77b4", "marker": "o", "label": "USearch-HNSW (max_level=2)"},
@@ -49,10 +45,9 @@ def plot_hnsw_vs_nssg(rows, out_path):
                 **styles[algo],
             )
 
-        ax.set_title(f"SIFT-20k — Recall@{k} vs QPS")
+        ax.set_title(f"SIFT-20k - Recall@{k} vs QPS")
         ax.set_xlabel(f"Recall@{k}")
         ax.set_ylabel("QPS (consultas/s)")
-        # Escala logarítmica estándar en ann-benchmarks para distinguir QPS altos y bajos.
         ax.set_yscale("log")
         ax.grid(True, which="both", linestyle="--", alpha=0.35)
         ax.legend(frameon=True, fontsize=8.5)
@@ -63,7 +58,6 @@ def plot_hnsw_vs_nssg(rows, out_path):
 
 
 def plot_alpha_curves(rows, out_path):
-    """Muestra cómo cambia la frontera Recall@10 vs QPS al variar el ángulo alpha."""
     by_alpha = defaultdict(list)
     for r in rows:
         if r["k"] == 10:
@@ -97,7 +91,6 @@ def plot_alpha_curves(rows, out_path):
 
 
 def plot_alpha_tradeoff(rows, out_path):
-    """Grafica la reducción de AOD y el compromiso Recall/QPS a ef_search=64."""
     pts = sorted(
         (r for r in rows if r["k"] == 10 and r["ef"] == 64),
         key=lambda r: r["alpha"],
@@ -151,7 +144,7 @@ def main():
     plot_hnsw_vs_nssg(bench_rows, os.path.join(out_dir, "fig1_hnsw_vs_nssg.png"))
     plot_alpha_curves(alpha_rows, os.path.join(out_dir, "fig2_alpha_recall_qps.png"))
     plot_alpha_tradeoff(alpha_rows, os.path.join(out_dir, "fig3_alpha_tradeoff.png"))
-    print(f"Figuras guardadas en {out_dir}/")
+    print(f"listo, imagenes en {out_dir}")
 
 
 if __name__ == "__main__":

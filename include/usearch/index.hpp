@@ -3236,7 +3236,6 @@ class index_gt {
 
         std::unique_lock<std::mutex> new_level_lock(global_mutex_);
 
-        // Verificar que haya espacio reservado
         std::size_t capacity = nodes_capacity_.load();
         std::size_t old_size = nodes_count_.fetch_add(1);
         if (old_size >= capacity) {
@@ -3244,7 +3243,6 @@ class index_gt {
             return result.failed("Reserve capacity ahead of insertions!");
         }
 
-        // Reservar memoria del nodo directamente en nivel 0
         node_t new_node = node_make_(key, 0);
         if (!new_node) {
             nodes_count_.fetch_sub(1);
@@ -3252,7 +3250,6 @@ class index_gt {
         }
         new_level_lock.unlock();
 
-        // Garantizar que arranque con 0 vecinos
         neighbors_base_(new_node).clear();
 
         nodes_[old_size] = new_node;
@@ -4488,10 +4485,7 @@ class index_gt {
     }
 
     level_t choose_random_level_(std::default_random_engine& level_generator) const noexcept {
-        //std::uniform_real_distribution<double> distribution(0.0, 1.0);
-        //double r = -std::log(distribution(level_generator)) * pre_.inverse_log_connectivity;
-        //return (level_t)r;
-        (void)level_generator; //   Sugerencia de IA para que no me dé advertencias por parámetro no usado
+        (void)level_generator; // Para que no de error por parámetro no usado
         return 0;
     }
 

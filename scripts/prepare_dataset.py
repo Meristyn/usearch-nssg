@@ -13,7 +13,7 @@ def save_bin(path, arr):
 
 
 def compute_exact_gt(base, queries, k=100, batch_size=256):
-    # Distancias L2^2 exactas por lotes usando ||q - x||^2 = ||q||^2 + ||x||^2 - 2 q·x
+    # distancias por bloques usando producto matricial para que no consuma tanta memoria
     base_norm = np.sum(base * base, axis=1)
     n_queries = queries.shape[0]
     gt = np.empty((n_queries, k), dtype=np.int32)
@@ -52,19 +52,16 @@ def main():
 
         if n_base == total_base:
             gt = np.array(f["neighbors"][:n_queries], dtype=np.int32)
-            print("Usando ground truth oficial del HDF5.")
+            print("usando ground truth del hdf5")
         else:
-            print(f"Calculando ground truth exacto para subconjunto de {n_base} vectores...")
+            print(f"calculando ground truth para {n_base} vectores...")
             gt = compute_exact_gt(base, queries, k=100)
 
     save_bin(os.path.join(args.out_dir, "base.fbin"), base)
     save_bin(os.path.join(args.out_dir, "queries.fbin"), queries)
     save_bin(os.path.join(args.out_dir, "gt.ibin"), gt)
 
-    print(f"Listo en {args.out_dir}/")
-    print(f"  base.fbin:    {base.shape}")
-    print(f"  queries.fbin: {queries.shape}")
-    print(f"  gt.ibin:      {gt.shape}")
+    print(f"guardado en {args.out_dir}: base {base.shape}, queries {queries.shape}, gt {gt.shape}")
 
 
 if __name__ == "__main__":

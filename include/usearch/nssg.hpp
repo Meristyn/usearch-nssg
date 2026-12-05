@@ -3,14 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <vector>
 #include <random>
+#include <vector>
 
 namespace nssg {
 
-/**
- * @brief Par (id de nodo, distancia al cuadrado) para ordenar candidatos
- */
 struct Neighbor {
     std::size_t id;
     float dist;
@@ -20,9 +17,6 @@ struct Neighbor {
     }
 };
 
-/**
- * @brief Distancia Euclidiana al cuadrado (L2^2) entre dos vectores f32
- */
 inline float l2_squared(float const* a, float const* b, std::size_t dim) {
     float suma = 0.0f;
     for (std::size_t i = 0; i < dim; ++i) {
@@ -32,9 +26,6 @@ inline float l2_squared(float const* a, float const* b, std::size_t dim) {
     return suma;
 }
 
-/**
- * @brief Construye un grafo k-NN exacto por fuerza bruta (atajo seguro para validar NSSG)
- */
 inline std::vector<std::vector<std::size_t>> build_knn_exact(
     float const* vectors,
     std::size_t n,
@@ -58,7 +49,7 @@ inline std::vector<std::vector<std::size_t>> build_knn_exact(
             candidatos.push_back({j, d});
         }
 
-        // Ordenar solo los k más cercanos en vez de ordenar todo el vector
+        // solo ordeno los vecinos que necesito en vez de ordenar todo
         std::partial_sort(candidatos.begin(), candidatos.begin() + k_real, candidatos.end());
 
         knn_graph[i].resize(k_real);
@@ -70,9 +61,6 @@ inline std::vector<std::vector<std::size_t>> build_knn_exact(
     return knn_graph;
 }
 
-/**
- * @brief Recolecta candidatos a 1 y 2 saltos desde el grafo k-NN sin duplicados hasta tamaño l
- */
 inline std::vector<std::size_t> get_2hop_candidates(
     std::size_t base_id,
     std::vector<std::vector<std::size_t>> const& knn_graph,
@@ -86,7 +74,6 @@ inline std::vector<std::size_t> get_2hop_candidates(
         return std::find(candidatos.begin(), candidatos.end(), id) != candidatos.end();
     };
 
-    // Paso 1: agregar vecinos directos (1-hop)
     for (std::size_t i = 0; i < knn_graph[base_id].size() && candidatos.size() < l; ++i) {
         std::size_t vecino = knn_graph[base_id][i];
         if (!ya_esta(vecino)) {
@@ -94,7 +81,6 @@ inline std::vector<std::size_t> get_2hop_candidates(
         }
     }
 
-    // Paso 2: expandir con vecinos de vecinos (2-hop) hasta llenar l
     for (std::size_t i = 0; i < knn_graph[base_id].size() && candidatos.size() < l; ++i) {
         std::size_t vecino_1hop = knn_graph[base_id][i];
         auto const& lista_2hop = knn_graph[vecino_1hop];
@@ -110,9 +96,6 @@ inline std::vector<std::size_t> get_2hop_candidates(
     return candidatos;
 }
 
-/**
- * @brief Calcula distancias al nodo base y ordena el conjunto candidato P de menor a mayor
- */
 inline std::vector<Neighbor> sort_candidates_by_distance(
     std::size_t base_id,
     std::vector<std::size_t> const& candidate_ids,
@@ -133,17 +116,12 @@ inline std::vector<Neighbor> sort_candidates_by_distance(
     return P;
 }
 
-/**
- * @brief Convierte el ángulo de poda alpha (en grados) a su coseno
- */
 inline float degrees_to_cos(float alpha_deg) {
     float rad = alpha_deg * (3.14159265358979323846f / 180.0f);
     return std::cos(rad);
 }
 
-/**
- * @brief Verifica por Ley de Cosenos si el candidato j queda ocluido por el vecino k (< alpha)
- */
+// ley de cosenos con distancias al cuadrado, si supera el umbral el angulo es muy cerrado y se descarta
 inline bool is_occluded_by_angle(
     float d_ij_sq,
     float d_ik_sq,
@@ -157,9 +135,6 @@ inline bool is_occluded_by_angle(
     return cos_theta > cos_alpha;
 }
 
-/**
- * @brief Aplica la poda angular SSG sobre el conjunto ordenado P hasta grado máximo r
- */
 inline std::vector<std::size_t> prune_neighbors_ssg(
     std::vector<Neighbor> const& P,
     float const* vectors,
@@ -175,7 +150,6 @@ inline std::vector<std::size_t> prune_neighbors_ssg(
         float const* vec_cand = vectors + (cand.id * dim);
         bool ocluido = false;
 
-        // Revisar si algún vecino ya aceptado forma un ángulo menor a alpha con este candidato
         for (std::size_t s = 0; s < seleccionados.size(); ++s) {
             Neighbor const& aceptado = seleccionados[s];
             float d_jk_sq = l2_squared(vec_cand, vectors + (aceptado.id * dim), dim);
@@ -191,7 +165,6 @@ inline std::vector<std::size_t> prune_neighbors_ssg(
         }
     }
 
-    // Devolver solo los IDs finales
     std::vector<std::size_t> resultado;
     resultado.reserve(seleccionados.size());
     for (std::size_t i = 0; i < seleccionados.size(); ++i) {
@@ -200,9 +173,6 @@ inline std::vector<std::size_t> prune_neighbors_ssg(
     return resultado;
 }
 
-/**
- * @brief Paso 04: Inserta aristas inversas (j -> i) aplicando la poda angular si j supera grado r
- */
 inline void add_reverse_edges(
     std::vector<std::vector<std::size_t>>& graph,
     float const* vectors,
@@ -211,14 +181,13 @@ inline void add_reverse_edges(
     float cos_alpha
 ) {
     std::size_t n = graph.size();
-    // Copia de las aristas salientes originales para no iterar sobre las recién agregadas
+    // guardo una copia antes para no recorrer las aristas que voy metiendo
     auto original_edges = graph;
 
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t idx = 0; idx < original_edges[i].size(); ++idx) {
             std::size_t j = original_edges[i][idx];
 
-            // Si i ya está en los vecinos de j, no hacemos nada
             if (std::find(graph[j].begin(), graph[j].end(), i) != graph[j].end()) {
                 continue;
             }
@@ -226,7 +195,6 @@ inline void add_reverse_edges(
             if (graph[j].size() < r) {
                 graph[j].push_back(i);
             } else {
-                // j ya está lleno: reevaluar sus vecinos + i con la poda angular SSG
                 std::vector<std::size_t> cand_ids = graph[j];
                 cand_ids.push_back(i);
                 auto P_j = sort_candidates_by_distance(j, cand_ids, vectors, dim);
@@ -236,9 +204,6 @@ inline void add_reverse_edges(
     }
 }
 
-/**
- * @brief Paso 05a: Elige s nodos navegadores distintos al azar
- */
 inline std::vector<std::size_t> select_navigating_nodes(
     std::size_t n,
     std::size_t s = 10,
@@ -260,9 +225,6 @@ inline std::vector<std::size_t> select_navigating_nodes(
     return navegadores;
 }
 
-/**
- * @brief Cuenta cuántos nodos son alcanzables con DFS iterativo desde un nodo inicial
- */
 inline std::size_t count_reachable_dfs(
     std::size_t start_node,
     std::vector<std::vector<std::size_t>> const& graph
@@ -292,9 +254,6 @@ inline std::size_t count_reachable_dfs(
     return cont;
 }
 
-/**
- * @brief Paso 05b: Recorre con DFS desde los navegadores y conecta componentes aislados
- */
 inline std::size_t ensure_connectivity_dfs(
     std::vector<std::vector<std::size_t>>& graph,
     std::vector<std::vector<std::size_t>> const& knn_graph,
@@ -324,14 +283,12 @@ inline std::size_t ensure_connectivity_dfs(
         }
     };
 
-    // Arrancar DFS desde el primer nodo navegador
     marcar_componente(navigating_nodes[0]);
 
-    // Conectar cualquier nodo que haya quedado inalcanzable
     for (std::size_t u = 0; u < n; ++u) {
         if (visitado[u]) continue;
 
-        // Buscar primero un vecino cercano (del k-NN) que ya esté visitado y tenga espacio (< r)
+        // primero intento conectar con algun vecino cercano que todavia tenga espacio
         std::size_t puente = n;
         for (std::size_t i = 0; i < knn_graph[u].size(); ++i) {
             std::size_t cand = knn_graph[u][i];
@@ -341,7 +298,6 @@ inline std::size_t ensure_connectivity_dfs(
             }
         }
 
-        // Si ninguno sirvió, buscar cualquier nodo visitado con espacio
         if (puente == n) {
             for (std::size_t v = 0; v < n; ++v) {
                 if (visitado[v] && graph[v].size() < r) {
@@ -351,7 +307,6 @@ inline std::size_t ensure_connectivity_dfs(
             }
         }
 
-        // Agregar arista puente -> u (o reemplazar el último vecino si todo estuviera lleno)
         if (puente < n) {
             graph[puente].push_back(u);
         } else {
@@ -359,28 +314,21 @@ inline std::size_t ensure_connectivity_dfs(
         }
         ++aristas_puente;
 
-        // Expandir DFS desde u para marcar todo su componente
         marcar_componente(u);
     }
 
     return aristas_puente;
 }
 
-/**
- * @brief Parámetros principales de construcción de NSSG
- */
 struct NSSGConfig {
-    std::size_t k = 20;            // Vecinos en el grafo k-NN inicial
-    std::size_t l = 100;           // Tamaño máximo del conjunto candidato 2-hop (P)
-    std::size_t r = 32;            // Grado máximo saliente tras la poda (capacidad nivel 0)
-    float alpha_deg = 60.0f;       // Ángulo de poda en grados
-    std::size_t s_navigators = 10; // Cantidad de nodos de navegación
+    std::size_t k = 20;
+    std::size_t l = 100;
+    std::size_t r = 32;
+    float alpha_deg = 60.0f;
+    std::size_t s_navigators = 10;
     unsigned int seed = 42;
 };
 
-/**
- * @brief Selecciona el nodo navegador más cercano al vector de consulta q
- */
 inline std::size_t find_best_navigator(
     float const* query,
     float const* vectors,
@@ -401,9 +349,6 @@ inline std::size_t find_best_navigator(
     return mejor_id;
 }
 
-/**
- * @brief Paso 06: Vuelca los vectores y la topología NSSG al nivel 0 de USearch
- */
 template <typename index_at>
 inline void load_nssg_into_usearch(
     index_at& index,
@@ -423,9 +368,6 @@ inline void load_nssg_into_usearch(
     }
 }
 
-/**
- * @brief Ejecuta la búsqueda en USearch iniciando desde el navegador más cercano a q
- */
 template <typename index_at>
 inline auto search_nssg(
     index_at& index,
@@ -442,9 +384,6 @@ inline auto search_nssg(
     return index.search(query, wanted);
 }
 
-/**
- * @brief Entrada interna de NN-Descent con bandera is_new para evitar comparaciones repetidas
- */
 struct NNEntry {
     std::size_t id;
     float dist;
@@ -455,9 +394,6 @@ struct NNEntry {
     }
 };
 
-/**
- * @brief Inserta un vecino en la lista ordenada de tamaño k si mejora la distancia y no existe
- */
 inline bool try_insert_neighbor(
     std::vector<NNEntry>& lista,
     std::size_t id,
@@ -477,7 +413,6 @@ inline bool try_insert_neighbor(
         lista.back() = {id, dist, true};
     }
 
-    // Mantener la lista ordenada por distancia ascendente
     std::size_t pos = lista.size() - 1;
     while (pos > 0 && lista[pos].dist < lista[pos - 1].dist) {
         std::swap(lista[pos], lista[pos - 1]);
@@ -486,9 +421,6 @@ inline bool try_insert_neighbor(
     return true;
 }
 
-/** *
- * @brief Paso 01: Construye el grafo k-NN aproximado mediante NN-Descent (init + reverse + join)
- */
 inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
     float const* vectors,
     std::size_t n,
@@ -504,7 +436,6 @@ inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
     std::size_t k_real = std::min(k, n - 1);
     std::vector<std::vector<NNEntry>> graph(n);
 
-    // #08: Inicialización aleatoria sin duplicados ni auto-bucles
     std::mt19937 rng(seed);
     std::uniform_int_distribution<std::size_t> dist_id(0, n - 1);
 
@@ -531,7 +462,6 @@ inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
         std::sort(graph[i].begin(), graph[i].end());
     }
 
-    // #09 y #10: Listas inversas + bucle de refinamiento local hasta converger
     std::size_t umbral = static_cast<std::size_t>(delta * static_cast<float>(n * k_real));
 
     for (std::size_t iter = 0; iter < max_iter; ++iter) {
@@ -540,7 +470,6 @@ inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
         std::vector<std::vector<std::size_t>> new_rev(n);
         std::vector<std::vector<std::size_t>> old_rev(n);
 
-        // Separar vecinos nuevos/viejos y construir listas inversas
         for (std::size_t u = 0; u < n; ++u) {
             for (std::size_t i = 0; i < graph[u].size(); ++i) {
                 std::size_t v = graph[u][i].id;
@@ -555,7 +484,7 @@ inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
             }
         }
 
-        // Unir vecinos directos con inversos (limitando inversos a k_real para evitar hubs lentos)
+        // limito cuantas inversas entran porque si un nodo acumula demasiadas se vuelve muy lento
         for (std::size_t u = 0; u < n; ++u) {
             std::size_t lim_new = std::min(new_rev[u].size(), k_real);
             for (std::size_t i = 0; i < lim_new; ++i) {
@@ -567,7 +496,7 @@ inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
             }
         }
 
-        // Refinamiento local: comparar nuevo-nuevo y nuevo-viejo
+        // solo cruzo nuevos con nuevos y nuevos con viejos porque los viejos ya se compararon antes
         std::size_t updates = 0;
         for (std::size_t u = 0; u < n; ++u) {
             auto const& nuevos = new_pool[u];
@@ -600,7 +529,6 @@ inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
         }
     }
 
-    // Extraer solo los IDs finales
     for (std::size_t i = 0; i < n; ++i) {
         knn_graph[i].resize(graph[i].size());
         for (std::size_t j = 0; j < graph[i].size(); ++j) {
@@ -611,9 +539,6 @@ inline std::vector<std::vector<std::size_t>> build_knn_nndescent(
     return knn_graph;
 }
 
-/**
- * @brief Resultado de construir un grafo NSSG completo
- */
 struct NSSGBuildResult {
     std::vector<std::vector<std::size_t>> graph;
     std::vector<std::size_t> navigating_nodes;
@@ -621,9 +546,6 @@ struct NSSGBuildResult {
     std::size_t bridges_added = 0;
 };
 
-/**
- * @brief Pipeline completo de construcción NSSG (k-NN + poda angular + inversas + DFS)
- */
 inline NSSGBuildResult build_nssg(
     float const* vectors,
     std::size_t n,
@@ -640,6 +562,7 @@ inline NSSGBuildResult build_nssg(
         : build_knn_exact(vectors, n, dim, cfg.k);
 
     float cos_alpha = degrees_to_cos(cfg.alpha_deg);
+    // cada fila escribe solo en su propia lista asi que corre en paralelo sin bloqueos
     #pragma omp parallel for schedule(dynamic, 64)
     for (std::size_t i = 0; i < n; ++i) {
         auto cands = get_2hop_candidates(i, knn_graph, cfg.l);

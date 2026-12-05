@@ -721,7 +721,6 @@ class index_dense_gt {
     void print_neighbors(std::size_t slot) const {
         typed_->print_neighbors(slot);
     }
-    // Sobrescribir vecinos del nivel 0 en el índice interno
     void set_neighbors_level0(std::size_t slot, std::vector<std::size_t> const& nuevos_vecinos) {
         typed_->set_neighbors_level0(slot, nuevos_vecinos);
     }
@@ -760,7 +759,6 @@ class index_dense_gt {
                 return add_result_t{}.failed("Out of memory!");
         }
 
-        // Guardar la clave y copiar los bytes del vector en su slot
         auto on_success = [&](member_ref_t member) {
             if (config_.enable_key_lookups) {
                 unique_lock_t slot_lock(slot_lookup_mutex_);
