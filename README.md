@@ -1,119 +1,120 @@
+No estoy segura de que se haya copiado bien. Es así?:
 # USearch-NSSG
 
-Fork en C++ de [USearch](https://github.com/unum-cloud/USearch) modificado para reemplazar el motor de indexación jerárquica HNSW (*Hierarchical Navigable Small World*) por NSSG (*Navigating Satellite System Graph*).
+Fork en C++ de [USearch](https://github.com/unum-cloud/USearch) modificado para cambiar su índice HNSW por NSSG (*Navigating Satellite System Graph*).
 
-Esta versión conserva únicamente el núcleo en C++ (cabeceras, pruebas y benchmarks nativos), eliminando los bindings de otros lenguajes del repositorio original para aislar el desarrollo y la evaluación del índice en memoria.
+Del repositorio original solo dejé el núcleo en C++ (cabeceras, pruebas y benchmarks) y quité los bindings de otros lenguajes para trabajar directo sobre el índice en memoria.
 
-## Descripción técnica
+## Qué se cambió
 
-USearch implementa originalmente una variante de HNSW: una estructura multicapa construida de forma incremental donde los niveles superiores actúan como listas de salto de largo alcance y el nivel base (`level 0`) aloja el grafo denso completo.
+USearch arma por defecto un grafo jerárquico tipo HNSW: varios niveles arriba para saltar rápido y un nivel base (`level 0`) con todas las conexiones. Acá aplané la estructura para que todo viva solo en el nivel 0, manteniendo la reserva de memoria en cintas y el motor de búsqueda que ya trae la librería.
 
-Este repositorio adapta la estructura interna (`unum::usearch::index_gt`) para operar bajo el modelo de NSSG, el cual prescinde de la jerarquía multicapa y construye un único grafo plano navegable sobre el nivel base:
+La construcción del grafo nuevo quedó en `include/usearch/nssg.hpp` y corre en cuatro pasos antes de volcar los vecinos al índice:
 
-1. **Almacenamiento plano (`level 0`):** Todos los nodos se alojan sin niveles superiores, reutilizando las cintas de memoria contiguas (`tape_allocator`) y los identificadores comprimidos (`compressed_slot_t`) de USearch.
-2. **Grafo k-NN base y expansión a 2 saltos:** A partir de un grafo $k$-NN aproximado inicial (mediante NN-Descent o búsqueda exacta en lotes pequeños), se recolectan para cada nodo sus vecinos directos y los vecinos de sus vecinos hasta un límite de $l$ candidatos ordenados por distancia.
-3. **Poda angular (criterio SSG):** Se seleccionan hasta $r$ aristas salientes evaluando la oclusión geométrica entre candidatos mediante la ley de cosenos con un ángulo umbral $\alpha$, distribuyendo las conexiones de forma omnidireccional alrededor de cada vértice.
-4. **Aristas inversas y puntos de navegación:** Se insertan enlaces inversos sujetos al mismo criterio de poda angular y se eligen $s$ puntos de navegación (*navigating points*), desde los cuales se construyen árboles de expansión mediante DFS para garantizar la alcanzabilidad global durante la búsqueda.
+1. Armar un grafo k-NN aproximado con NN-Descent (también dejé una versión exacta por fuerza bruta para validar en datasets chicos).
+2. Juntar para cada nodo sus vecinos directos y los vecinos de sus vecinos, ordenarlos por distancia y podarlos por ángulo con ley de cosenos. Esta parte corre en paralelo con OpenMP.
+3. Agregar aristas inversas aplicando la misma poda si un nodo supera el grado máximo.
+4. Elegir puntos de navegación al azar y pasar un DFS desde el primero para conectar cualquier nodo que haya quedado suelto.
 
-## Estructura del repositorio
+Al buscar, en vez de arrancar siempre del mismo nodo, se elige el punto de navegación más cercano a la consulta y se llama al `search()` de USearch sobre el nivel 0. Los cambios dentro de los archivos originales (`index.hpp` e `index_dense.hpp`) están marcados con `@author Meristyn` para ubicarlos rápido.
+
+## Archivos principales
 
 ```text
 .
-├── CMakeLists.txt                  Configuración principal de compilación
-├── cmake/                          Módulos auxiliares de CMake
+├── CMakeLists.txt
 ├── include/usearch/
-│   ├── index.hpp                   Motor del grafo (index_gt), memoria de vecinos y búsqueda
-│   ├── index_dense.hpp             Índice para vectores densos (index_dense_gt) y serialización
-│   └── index_plugins.hpp           Métricas SIMD (NumKong), ejecutores de hilos y utilidades de E/S
+│   ├── index.hpp            # motor del grafo modificado para nivel 0 y carga manual
+│   ├── index_dense.hpp      # envoltorio para vectores densos e inserción por lotes
+│   ├── index_plugins.hpp    # métricas y utilidades originales de USearch
+│   ├── nssg.hpp             # NN-Descent, poda angular, inversas, DFS e integración
+│   └── dataset_io.hpp       # lector binario para los archivos de pruebas
 ├── cpp/
-│   ├── CMakeLists.txt              Definición de ejecutables de prueba y benchmark
-│   ├── test.cpp                    Suite de pruebas unitarias en C++
-│   ├── bench.cpp                   Benchmark nativo por línea de comandos
-│   └── nssg_playground.cpp         Entorno mínimo de pruebas para NSSG
-├── numkong/                        Submódulo de primitivas SIMD para cálculo de distancias
-└── stringzilla/                    Submódulo utilizado por la suite de pruebas
+│   ├── nssg_playground.cpp  # pruebas locales de cada parte del pipeline
+│   ├── nssg_benchmark.cpp   # benchmark comparativo (HNSW vs NSSG y barrido de ángulo)
+│   ├── test.cpp
+│   └── bench.cpp
+├── scripts/
+│   ├── prepare_dataset.py   # pasa HDF5 de ann-benchmarks a binario y calcula ground truth
+│   └── plot_results.py      # genera las gráficas PNG a partir de los CSV
+└── results/                 # CSVs y figuras generadas
+
 ```
 
 ## Requisitos
 
-- Compilador compatible con C++11 o superior (GCC, Clang o MSVC).
-- CMake 3.11 o superior.
-- Opcional: OpenMP (para construcción y evaluación multihilo) y jemalloc.
+- Compilador con soporte C++11 (`g++` o `clang++`) y OpenMP.
+- Python 3 con `numpy`, `h5py` y `matplotlib` (solo para preparar datasets y sacar gráficas).
+- CMake 3.11+ si se quiere compilar la suite original (`test_cpp` / `bench_cpp`).
 
-Si se clona el repositorio por primera vez, es necesario inicializar los submódulos si se habilita NumKong o las pruebas unitarias:
+Si se habilitan los submódulos originales (`numkong` o `stringzilla`):
 
 ```bash
 git submodule update --init --recursive
+
 ```
 
-## Compilación y ejecución
+## Compilar y correr los experimentos
 
-Configurar y compilar el proyecto en modo `Release`:
+Los archivos de pruebas y benchmarks se compilan directo porque el motor es *header-only*. Para el playground:
 
 ```bash
-cmake -B build \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DUSEARCH_BUILD_TEST_CPP=ON \
-    -DUSEARCH_BUILD_BENCH_CPP=ON \
-    -DUSEARCH_USE_OPENMP=ON
+g++ -std=c++11 -O3 -fopenmp -I./include -pthread cpp/nssg_playground.cpp -o playground
+./playground
 
+```
+
+Para comparar contra el HNSW original de USearch sin modificaciones, primero hay que sacar las cabeceras del commit base en una carpeta aparte y compilar los dos binarios:
+
+```bash
+mkdir -p data/upstream_usearch/usearch
+git show 1e8a192:include/usearch/index.hpp > data/upstream_usearch/usearch/index.hpp
+git show 1e8a192:include/usearch/index_dense.hpp > data/upstream_usearch/usearch/index_dense.hpp
+git show 1e8a192:include/usearch/index_plugins.hpp > data/upstream_usearch/usearch/index_plugins.hpp
+
+g++ -std=c++11 -O3 -march=native -DBENCH_HNSW -Idata/upstream_usearch -I./include -pthread \
+    cpp/nssg_benchmark.cpp -o bench_hnsw
+g++ -std=c++11 -O3 -march=native -fopenmp -I./include -pthread \
+    cpp/nssg_benchmark.cpp -o bench_nssg
+
+```
+
+Preparar el recorte de SIFT-128 (desde el HDF5 de `ann-benchmarks`) y correr el benchmark:
+
+```bash
+python3 scripts/prepare_dataset.py data/sift-128-euclidean.hdf5 \
+    --out-dir data/sift_100k --max-base 100000 --max-queries 1000
+
+./bench_hnsw data/sift_100k results/benchmark_sift100k.csv
+./bench_nssg data/sift_100k results/benchmark_sift100k.csv 60
+
+```
+
+Para el barrido de sensibilidad del ángulo:
+
+```bash
+for a in 50 55 60 65 70; do
+    ./bench_nssg data/sift_100k results/alpha_sift100k.csv $a
+done
+
+python3 scripts/plot_results.py
+
+```
+
+Si se quiere compilar la suite CMake original del repo:
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DUSEARCH_BUILD_TEST_CPP=ON -DUSEARCH_USE_OPENMP=ON
 cmake --build build -j
-```
 
-Los binarios se generan directamente en el directorio `build/`:
-
-```bash
-# Ejecutar pruebas unitarias
-./build/test_cpp
-
-# Ejecutar benchmark nativo
-./build/bench_cpp --help
-```
-
-### Opciones de CMake
-
-| Opción | Valor por defecto | Descripción |
-| :--- | :--- | :--- |
-| `USEARCH_BUILD_TEST_CPP` | `ON` | Compila el ejecutable de pruebas `test_cpp`. |
-| `USEARCH_BUILD_BENCH_CPP` | `ON` | Compila el ejecutable de benchmarks `bench_cpp`. |
-| `USEARCH_USE_OPENMP` | `OFF` | Habilita paralelización con OpenMP. |
-| `USEARCH_USE_NUMKONG` | `OFF` | Habilita aceleración SIMD mediante NumKong. |
-| `USEARCH_USE_JEMALLOC` | `OFF` | Utiliza jemalloc para la reserva de memoria dinámica. |
-
-## Uso como biblioteca (Header-Only)
-
-El motor se distribuye únicamente en archivos de cabecera. Para integrarlo en un ejecutable propio, basta con incluir `include/` en las rutas del compilador:
-
-```cpp
-#include <usearch/index.hpp>
-#include <usearch/index_dense.hpp>
-
-using namespace unum::usearch;
-
-int main() {
-    metric_punned_t metric(128, metric_kind_t::l2sq_k, scalar_kind_t::f32_k);
-    index_dense_t index = index_dense_t::make(metric);
-
-    index.reserve(1000);
-
-    float vec[128] = {};
-    index.add(1, &vec[0]);
-
-    auto results = index.search(&vec[0], 10);
-    for (std::size_t i = 0; i < results.size(); ++i) {
-        vector_key_t key = results[i].member.key;
-        distance_t dist = results[i].distance;
-    }
-    return 0;
-}
 ```
 
 ## Referencias
 
-- C. Fu, C. Wang, D. Cai, *"High Dimensional Similarity Search With Satellite System Graph: Efficiency, Scalability, and Unindexed Query Compatibility,"* IEEE Transactions on Pattern Analysis and Machine Intelligence (TPAMI), vol. 44, no. 8, pp. 4139-4150, 2022.
-- Y. A. Malkov, D. A. Yashunin, *"Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs,"* IEEE Transactions on Pattern Analysis and Machine Intelligence (TPAMI), vol. 42, no. 4, pp. 824-836, 2020.
-- A. Vardanian, *"USearch: Smaller & Faster Single-File Vector Search Engine,"* Unum Cloud, [github.com/unum-cloud/USearch](https://github.com/unum-cloud/USearch).
+- C. Fu, C. Wang, D. Cai, *"High Dimensional Similarity Search With Satellite System Graph: Efficiency, Scalability, and Unindexed Query Compatibility,"* IEEE TPAMI, vol. 44, no. 8, pp. 4139-4150, 2022.
+- Y. A. Malkov, D. A. Yashunin, *"Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs,"* IEEE TPAMI, vol. 42, no. 4, pp. 824-836, 2020.
+- A. Vardanian, *"USearch: Smaller & Faster Single-File Vector Search Engine,"* [github.com/unum-cloud/USearch](https://github.com/unum-cloud/USearch).
 
 ## Licencia
 
-Distribuido bajo la licencia Apache 2.0. Consulta el archivo [LICENSE](LICENSE) para más detalles.
+Apache 2.0 (ver [LICENSE](LICENSE)).
