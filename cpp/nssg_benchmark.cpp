@@ -203,12 +203,14 @@ int main(int argc, char** argv) {
     run_sweep(index, search_fn, queries, gt, 100, ef_k100, meta, csv);
 #else
     nssg::NSSGConfig nssg_cfg;
-    nssg_cfg.k = 20;
-    nssg_cfg.l = 100;
+    // k=50 y l=200 dan un grafo k-NN inicial más denso para 128D antes de podar a r=32.
+    nssg_cfg.k = 50;
+    nssg_cfg.l = 200;
     nssg_cfg.r = 32;
     nssg_cfg.alpha_deg = alpha_deg;
     nssg_cfg.s_navigators = 10;
 
+    
     auto t0 = std::chrono::high_resolution_clock::now();
     auto built = nssg::build_nssg(base.data.data(), base.n, base.dim, nssg_cfg, true);
     nssg::load_nssg_into_usearch(index, base.data.data(), base.n, built.graph, built.navigating_nodes);
