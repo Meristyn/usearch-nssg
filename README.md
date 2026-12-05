@@ -1,4 +1,3 @@
-No estoy segura de que se haya copiado bien. Es así?:
 # USearch-NSSG
 
 Fork en C++ de [USearch](https://github.com/unum-cloud/USearch) modificado para cambiar su índice HNSW por NSSG (*Navigating Satellite System Graph*).
