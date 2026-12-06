@@ -1,4 +1,5 @@
 import csv
+import math
 import os
 from collections import defaultdict
 
@@ -20,14 +21,24 @@ def load_rows(path):
                 "build_ms": float(row["build_ms"]),
                 "mem_mb": float(row["mem_mb"]),
                 "aod": float(row["aod"]),
+                "max_level": int(row["max_level"]),
             })
     return rows
 
 
-def plot_hnsw_vs_nssg(rows, out_path):
+def save_fig(fig, base_path):
+    fig.savefig(base_path + ".png", dpi=300)
+    fig.savefig(base_path + ".pdf")
+    plt.close(fig)
+
+
+def plot_hnsw_vs_nssg(rows, dataset_title, out_base):
+    hnsw_rows = [r for r in rows if r["algo"] == "HNSW"]
+    hnsw_max_level = hnsw_rows[0]["max_level"] if hnsw_rows else 0
+
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.2))
     styles = {
-        "HNSW": {"color": "#1f77b4", "marker": "o", "label": "USearch-HNSW (max_level=2)"},
+        "HNSW": {"color": "#1f77b4", "marker": "o", "label": f"USearch-HNSW (max_level={hnsw_max_level})"},
         "NSSG": {"color": "#d62728", "marker": "s", "label": "USearch-NSSG (nivel 0, α=60°)"},
     }
 
@@ -45,7 +56,7 @@ def plot_hnsw_vs_nssg(rows, out_path):
                 **styles[algo],
             )
 
-        ax.set_title(f"SIFT-20k - Recall@{k} vs QPS")
+        ax.set_title(f"{dataset_title} - Recall@{k} vs QPS")
         ax.set_xlabel(f"Recall@{k}")
         ax.set_ylabel("QPS (consultas/s)")
         ax.set_yscale("log")
@@ -53,11 +64,10 @@ def plot_hnsw_vs_nssg(rows, out_path):
         ax.legend(frameon=True, fontsize=8.5)
 
     fig.tight_layout()
-    fig.savefig(out_path, dpi=300)
-    plt.close(fig)
+    save_fig(fig, out_base)
 
 
-def plot_alpha_curves(rows, out_path):
+def plot_alpha_curves(rows, dataset_title, out_base):
     by_alpha = defaultdict(list)
     for r in rows:
         if r["k"] == 10:
@@ -78,7 +88,7 @@ def plot_alpha_curves(rows, out_path):
             label=f"α = {alpha}° (AOD = {aod:.1f})",
         )
 
-    ax.set_title("Sensibilidad de α en USearch-NSSG (SIFT-20k, Recall@10)")
+    ax.set_title(f"Sensibilidad de α en USearch-NSSG ({dataset_title}, Recall@10)")
     ax.set_xlabel("Recall@10")
     ax.set_ylabel("QPS (consultas/s)")
     ax.set_yscale("log")
@@ -86,11 +96,10 @@ def plot_alpha_curves(rows, out_path):
     ax.legend(frameon=True, fontsize=8.5)
 
     fig.tight_layout()
-    fig.savefig(out_path, dpi=300)
-    plt.close(fig)
+    save_fig(fig, out_base)
 
 
-def plot_alpha_tradeoff(rows, out_path):
+def plot_alpha_tradeoff(rows, dataset_title, out_base):
     pts = sorted(
         (r for r in rows if r["k"] == 10 and r["ef"] == 64),
         key=lambda r: r["alpha"],
@@ -105,7 +114,7 @@ def plot_alpha_tradeoff(rows, out_path):
     ax_aod.plot(alphas, aods, marker="o", color="#2ca02c", linewidth=2)
     for x, y in zip(alphas, aods):
         ax_aod.annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=8.5)
-    ax_aod.set_title("Grado promedio saliente (AOD) vs α")
+    ax_aod.set_title(f"{dataset_title} - AOD vs α")
     ax_aod.set_xlabel("Ángulo de poda α (°)")
     ax_aod.set_ylabel("AOD (vecinos por nodo)")
     ax_aod.set_xticks(alphas)
@@ -113,7 +122,7 @@ def plot_alpha_tradeoff(rows, out_path):
     ax_aod.grid(True, linestyle="--", alpha=0.35)
 
     line_qps = ax_qps.plot(alphas, qps, marker="s", color="#1f77b4", linewidth=2, label="QPS (ef=64)")
-    ax_qps.set_title("Compromiso QPS vs Recall@10 (ef=64)")
+    ax_qps.set_title(f"{dataset_title} - QPS vs Recall@10 (ef=64)")
     ax_qps.set_xlabel("Ángulo de poda α (°)")
     ax_qps.set_ylabel("QPS (consultas/s)", color="#1f77b4")
     ax_qps.tick_params(axis="y", labelcolor="#1f77b4")
@@ -124,27 +133,33 @@ def plot_alpha_tradeoff(rows, out_path):
     line_rec = ax_rec.plot(alphas, recalls, marker="^", linestyle="--", color="#d62728", linewidth=2, label="Recall@10 (%)")
     ax_rec.set_ylabel("Recall@10 (%)", color="#d62728")
     ax_rec.tick_params(axis="y", labelcolor="#d62728")
-    ax_rec.set_ylim(92, 100.5)
+    rec_min = max(0, math.floor(min(recalls) - 2))
+    ax_rec.set_ylim(rec_min, 100.5)
 
     lines = line_qps + line_rec
-    ax_qps.legend(lines, [l.get_label() for l in lines], loc="lower center", frameon=True, fontsize=8.5)
+    ax_qps.legend(lines, [l.get_label() for l in lines], loc="center left", frameon=True, fontsize=8.5)
 
     fig.tight_layout()
-    fig.savefig(out_path, dpi=300)
-    plt.close(fig)
+    save_fig(fig, out_base)
 
 
 def main():
     out_dir = "results/figures"
     os.makedirs(out_dir, exist_ok=True)
 
-    bench_rows = load_rows("results/benchmark_sift20k.csv")
-    alpha_rows = load_rows("results/alpha_sift20k.csv")
+    datasets = [
+        ("sift1m", "SIFT-1M (128D)", "results/benchmark_sift1m.csv", "results/alpha_sift1m.csv"),
+        ("fmnist", "Fashion-MNIST (784D)", "results/benchmark_fmnist.csv", "results/alpha_fmnist.csv"),
+    ]
 
-    plot_hnsw_vs_nssg(bench_rows, os.path.join(out_dir, "fig1_hnsw_vs_nssg.png"))
-    plot_alpha_curves(alpha_rows, os.path.join(out_dir, "fig2_alpha_recall_qps.png"))
-    plot_alpha_tradeoff(alpha_rows, os.path.join(out_dir, "fig3_alpha_tradeoff.png"))
-    print(f"listo, imagenes en {out_dir}")
+    for suffix, title, bench_csv, alpha_csv in datasets:
+        bench_rows = load_rows(bench_csv)
+        alpha_rows = load_rows(alpha_csv)
+
+        plot_hnsw_vs_nssg(bench_rows, title, os.path.join(out_dir, f"fig1_hnsw_vs_nssg_{suffix}"))
+        plot_alpha_curves(alpha_rows, title, os.path.join(out_dir, f"fig2_alpha_recall_qps_{suffix}"))
+        plot_alpha_tradeoff(alpha_rows, title, os.path.join(out_dir, f"fig3_alpha_tradeoff_{suffix}"))
+        print(f"listo {suffix} en {out_dir}")
 
 
 if __name__ == "__main__":

@@ -78,24 +78,29 @@ g++ -std=c++11 -O3 -march=native -fopenmp -I./include -pthread \
 
 ```
 
-Preparar el recorte de SIFT-128 (desde el HDF5 de `ann-benchmarks`) y correr el benchmark:
+Preparar SIFT-1M (128D, desde el HDF5 de `ann-benchmarks`) y correr el benchmark:
 
 ```bash
 python3 scripts/prepare_dataset.py data/sift-128-euclidean.hdf5 \
-    --out-dir data/sift_100k --max-base 100000 --max-queries 1000
+    --out-dir data/sift_1m --max-base 1000000 --max-queries 10000
 
-./bench_hnsw data/sift_100k results/benchmark_sift100k.csv
-./bench_nssg data/sift_100k results/benchmark_sift100k.csv 60
+./bench_hnsw data/sift_1m results/benchmark_sift1m.csv
+./bench_nssg data/sift_1m results/benchmark_sift1m.csv 60
 
 ```
 
-Para el barrido de sensibilidad del ángulo:
+Para el barrido de sensibilidad del ángulo en SIFT-1M:
 
 ```bash
 for a in 50 55 60 65 70; do
-    ./bench_nssg data/sift_100k results/alpha_sift100k.csv $a
+    ./bench_nssg data/sift_1m results/alpha_sift1m.csv $a
 done
 
+```
+
+El mismo flujo se evaluó sobre Fashion-MNIST (784D, `fashion-mnist-784-euclidean.hdf5`, 60 000 vectores base y 10 000 consultas en `data/fmnist`), guardando los resultados en `results/benchmark_fmnist.csv` y `results/alpha_fmnist.csv`. Para generar las figuras de ambos datasets:
+
+```bash
 python3 scripts/plot_results.py
 
 ```
